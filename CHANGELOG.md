@@ -8,4 +8,4 @@ rises with every change to the set of pinned packs.
 
 ### Added
 
-- Initial release: exact pins of the 18 script packs (`powershell-*` and `python-*` at 1.0.0).
+- Initial release: exact pins of the lean default core (powershell + python situational-awareness, credentials, management; 6 packs at 1.0.0). Other packs are opt-in.

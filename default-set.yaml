@@ -1,20 +1,11 @@
-# The packs empire-default pins. ci/pins.py checks pack/plugin.yaml against it.
+# The packs empire-default pins (the lean default core). ci/pins.py checks
+# pack/plugin.yaml against it. Everything else is opt-in from the marketplace.
+# C# and BOF core packs will be added here when they ship (C#: Spec #2 Phase 3;
+# BOF: plan 3 — pins.py currently rejects bof-*).
 packs:
-  - powershell-code-execution
-  - powershell-credentials
-  - powershell-exfiltration
-  - powershell-exploitation
-  - powershell-lateral-movement
-  - powershell-management
-  - powershell-persistence
-  - powershell-privesc
   - powershell-situational-awareness
-  - powershell-trollsploit
-  - python-collection
-  - python-credentials
-  - python-lateral-movement
-  - python-management
-  - python-persistence
-  - python-privesc
+  - powershell-credentials
+  - powershell-management
   - python-situational-awareness
-  - python-trollsploit
+  - python-credentials
+  - python-management

@@ -1,11 +1,14 @@
 # empire-default-sponsors
 
-The `empire-default` metapackage: exact pins of the script module packs that make
-up Empire's default module bundle. It carries no modules of its own.
+The `empire-default` metapackage: exact pins of a **lean core** of module packs
+installed by default. It carries no modules of its own; every other pack is
+opt-in from the marketplace.
 
 - `pack/plugin.yaml` has `dependencies` only; each is `{name, version: "==X.Y.Z"}`.
-- `default-set.yaml` lists the packs `empire-default` pins. It currently covers
-  the PowerShell and Python packs. BOF packs are not included until BOF ships as packs.
+- `default-set.yaml` lists the packs `empire-default` pins — the lean core:
+  `situational-awareness`, `credentials` and `management` for PowerShell and
+  Python (6 packs). C# and BOF core packs are added when they ship (C#: Spec #2
+  Phase 3; BOF: plan 3).
 - `ci/pins.py` checks the pins against `default-set.yaml` and the registry.
 
 Empire installs `empire-default` from the offline module bundle at setup or first
