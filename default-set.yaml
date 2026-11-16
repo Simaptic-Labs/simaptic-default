@@ -1,0 +1,20 @@
+# The packs empire-default pins. ci/pins.py checks pack/plugin.yaml against it.
+packs:
+  - powershell-code-execution
+  - powershell-credentials
+  - powershell-exfiltration
+  - powershell-exploitation
+  - powershell-lateral-movement
+  - powershell-management
+  - powershell-persistence
+  - powershell-privesc
+  - powershell-situational-awareness
+  - powershell-trollsploit
+  - python-collection
+  - python-credentials
+  - python-lateral-movement
+  - python-management
+  - python-persistence
+  - python-privesc
+  - python-situational-awareness
+  - python-trollsploit

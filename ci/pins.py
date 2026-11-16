@@ -1,0 +1,116 @@
+"""Pin check for ``empire-default`` (spec R5): ``pins.py --registry <registry.yaml>
+[--repo <repo dir>]``.
+
+Fails when:
+
+- ``pack/plugin.yaml`` is not a bare metapackage (a ``main``, ``modules_dir`` or
+  ``module_source_dir``, a dependency with a ``registry:`` key, or one that is
+  not an exact ``==X.Y.Z`` pin);
+- a pinned pack is a BOF pack (``bof-*``; BOF stays core-owned until PR 5b);
+- the pinned names differ from ``default-set.yaml``;
+- a pin names a pack or version the registry does not hold;
+- the registry already lists this ``empire-default`` version with different
+  dependencies.
+
+Only the standard library and PyYAML are used.
+"""
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+EXACT_PIN = re.compile(r"==(\d+\.\d+\.\d+)")
+FORBIDDEN_KEYS = ("main", "modules_dir", "module_source_dir", "python_deps")
+
+
+def _load(path: Path):
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        raise SystemExit(f"error: {path}: cannot read as YAML: {e}") from e
+
+
+def check(repo: Path, registry_path: Path) -> list[str]:
+    config = _load(repo / "pack/plugin.yaml")
+    default_set = _load(repo / "default-set.yaml")
+    registry = _load(registry_path)
+    problems = []
+    if not isinstance(config, dict) or config.get("name") != "empire-default":
+        return ["pack/plugin.yaml must be the empire-default plugin"]
+    for key in FORBIDDEN_KEYS:
+        if key in config:
+            problems.append(f"pack/plugin.yaml must not set {key}")
+    pins: dict[str, str] = {}
+    for dep in config.get("dependencies") or []:
+        name = dep.get("name") if isinstance(dep, dict) else None
+        match = EXACT_PIN.fullmatch(str(dep.get("version") or "")) if name else None
+        if not match:
+            problems.append(f"dependency {dep!r} is not {{name, version: ==X.Y.Z}}")
+            continue
+        if "registry" in dep:
+            problems.append(f"dependency {name} sets registry; pins carry none")
+        if name in pins:
+            problems.append(f"dependency {name} is pinned twice")
+        pins[name] = match.group(1)
+    for name in sorted(pins):
+        if name.startswith("bof-"):
+            problems.append(f"{name}: BOF packs are not part of empire-default")
+    wanted = (default_set or {}).get("packs") or []
+    if sorted(wanted) != sorted(pins):
+        missing = sorted(set(wanted) - set(pins))
+        extra = sorted(set(pins) - set(wanted))
+        problems.append(
+            "pins differ from default-set.yaml"
+            + (f"; not pinned: {', '.join(missing)}" if missing else "")
+            + (f"; not in the set: {', '.join(extra)}" if extra else "")
+        )
+    held = {
+        p.get("name"): {
+            str(v.get("name")): v
+            for v in p.get("versions") or []
+            if isinstance(v, dict)
+        }
+        for p in (registry or {}).get("plugins") or []
+        if isinstance(p, dict)
+    }
+    for name, version in sorted(pins.items()):
+        if name not in held:
+            problems.append(f"{name}: not in the registry")
+        elif version not in held[name]:
+            problems.append(f"{name} {version}: not in the registry")
+    own = held.get("empire-default", {}).get(str(config.get("version")))
+    if own is not None:
+        listed = {
+            d.get("name"): d.get("version")
+            for d in own.get("dependencies") or []
+            if isinstance(d, dict)
+        }
+        wanted_deps = {n: f"=={v}" for n, v in pins.items()}
+        if listed != wanted_deps:
+            problems.append(
+                f"the registry's empire-default {config.get('version')} lists "
+                "different dependencies than pack/plugin.yaml"
+            )
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--registry", required=True, type=Path)
+    parser.add_argument(
+        "--repo", type=Path, default=Path(__file__).resolve().parent.parent
+    )
+    args = parser.parse_args(argv)
+    problems = check(args.repo, args.registry)
+    for problem in problems:
+        print(f"error: {problem}", file=sys.stderr)
+    if not problems:
+        print("pins ok")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,46 @@
+name: empire-default
+version: 1.0.0
+description: 'The `empire-default` metapackage: exact pins of the script module packs
+  that ship in Empire''s default module bundle.'
+authors:
+  - name: BC Security
+    handle: BC-SECURITY
+    link: https://github.com/BC-SECURITY
+plugin_api: 1
+dependencies:
+  - name: powershell-code-execution
+    version: ==1.0.0
+  - name: powershell-credentials
+    version: ==1.0.0
+  - name: powershell-exfiltration
+    version: ==1.0.0
+  - name: powershell-exploitation
+    version: ==1.0.0
+  - name: powershell-lateral-movement
+    version: ==1.0.0
+  - name: powershell-management
+    version: ==1.0.0
+  - name: powershell-persistence
+    version: ==1.0.0
+  - name: powershell-privesc
+    version: ==1.0.0
+  - name: powershell-situational-awareness
+    version: ==1.0.0
+  - name: powershell-trollsploit
+    version: ==1.0.0
+  - name: python-collection
+    version: ==1.0.0
+  - name: python-credentials
+    version: ==1.0.0
+  - name: python-lateral-movement
+    version: ==1.0.0
+  - name: python-management
+    version: ==1.0.0
+  - name: python-persistence
+    version: ==1.0.0
+  - name: python-privesc
+    version: ==1.0.0
+  - name: python-situational-awareness
+    version: ==1.0.0
+  - name: python-trollsploit
+    version: ==1.0.0
