@@ -6,7 +6,6 @@ Fails when:
 - ``pack/plugin.yaml`` is not a bare metapackage (a ``main``, ``modules_dir`` or
   ``module_source_dir``, a dependency with a ``registry:`` key, or one that is
   not an exact ``==X.Y.Z`` pin);
-- a pinned pack is a BOF pack (``bof-*``; BOF stays core-owned until PR 5b);
 - the pinned names differ from ``default-set.yaml``;
 - a pin names a pack or version the registry does not hold;
 - the registry already lists this ``empire-default`` version with different
@@ -55,9 +54,6 @@ def check(repo: Path, registry_path: Path) -> list[str]:
         if name in pins:
             problems.append(f"dependency {name} is pinned twice")
         pins[name] = match.group(1)
-    for name in sorted(pins):
-        if name.startswith("bof-"):
-            problems.append(f"{name}: BOF packs are not part of empire-default")
     wanted = (default_set or {}).get("packs") or []
     if sorted(wanted) != sorted(pins):
         missing = sorted(set(wanted) - set(pins))
