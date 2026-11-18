@@ -1,8 +1,9 @@
 # The packs empire-default pins (the default core). ci/pins.py checks
 # pack/plugin.yaml against it. Everything else is opt-in from the marketplace.
-# C# core packs will be added here when they ship (Spec #2 Phase 3). Of the
-# four BOF packs released by plan 3, only trustedsec-sa is in the default
-# set; the other three are marketplace installs.
+# The three C# packs (Spec #2 Phase 3) carry every C# module core used to
+# ship, so all three are in the default set. Of the four BOF packs released
+# by plan 3, only trustedsec-sa is in the default set; the other three are
+# marketplace installs.
 packs:
   - powershell-situational-awareness
   - powershell-credentials
@@ -11,3 +12,6 @@ packs:
   - python-credentials
   - python-management
   - bof-trustedsec-sa
+  - csharp-core
+  - csharp-ghostpack
+  - csharp-sharpsploit

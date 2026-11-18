@@ -4,6 +4,15 @@ All notable changes to `empire-default-sponsors` are documented here, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. The version
 rises with every change to the set of pinned packs.
 
+## [1.2.0]
+
+### Added
+
+- `csharp-core==1.0.0`, `csharp-ghostpack==1.0.0` and `csharp-sharpsploit==1.0.0`
+  join the default core. Between them they carry the 54 C# modules that core
+  Empire shipped before the v8 C# cutover (15, 6 and 33). Each pack vendors the
+  library source its modules compile against.
+
 ## [1.1.0]
 
 ### Added
