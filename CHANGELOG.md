@@ -4,6 +4,15 @@ All notable changes to `empire-default-sponsors` are documented here, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. The version
 rises with every change to the set of pinned packs.
 
+## [1.3.0]
+
+### Changed
+
+- `csharp-core` `==1.0.0` to `==1.1.0`: the RunCOFF BOF loader now ships in
+  csharp-core as a CI-built `RunCoff.exe`.
+- `bof-trustedsec-sa` `==1.0.0` to `==1.0.1`: the BOF packs now depend on
+  `csharp-core >=1.1.0` for the RunCOFF loader.
+
 ## [1.2.0]
 
 ### Added
