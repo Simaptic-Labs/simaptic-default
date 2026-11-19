@@ -4,6 +4,14 @@ All notable changes to `empire-default-sponsors` are documented here, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. The version
 rises with every change to the set of pinned packs.
 
+## [1.4.0]
+
+### Changed
+
+- Pins the needs_admin/opsec_safe metadata fixes: `powershell-situational-awareness`,
+  `powershell-credentials`, `csharp-ghostpack` and `csharp-sharpsploit` `==1.0.0` to
+  `==1.0.1`, and `csharp-core` `==1.1.0` to `==1.1.1`.
+
 ## [1.3.0]
 
 ### Changed
