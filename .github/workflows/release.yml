@@ -1,0 +1,264 @@
+name: Release
+# Idempotent release of empire-default: tag, GitHub release asset, registry PR.
+# Each step skips when already done, so a re-run after a partial failure
+# resumes where it stopped. empire-default is exempt from the release-origin
+# check. Tokens are minted by the GitHub App (never GITHUB_TOKEN cross-repo) so
+# the tag push and registry PR behave like a human's.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [pack/plugin.yaml]
+permissions:
+  contents: read
+concurrency:
+  group: default-release
+  cancel-in-progress: false
+env:
+  # Re-pin to the empire-pack-ci merge commit once the release-automation PR
+  # lands; this is currently the local pack-ci branch HEAD.
+  EMPIRE_PACK_CI_SHA: '6480ea611bddbd78ff60f42f28dfa1333fe9c08f'
+  REPO: BC-SECURITY/empire-default
+  REGISTRY_REPO: BC-SECURITY/Empire-Plugin-Registry-Sponsors
+jobs:
+  package:
+    name: Tag, package and upload
+    runs-on: ubuntu-latest
+    outputs:
+      asset-url: ${{ steps.release.outputs.asset-url }}
+      sha256: ${{ steps.build.outputs.sha256 }}
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - name: Require main and a pinned empire-pack-ci SHA
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] \
+            || { echo "::error::release runs from main only"; exit 1; }
+          echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
+            || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
+      - name: Check out empire-default
+        uses: actions/checkout@v7
+        with:
+          path: repo
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Mint a read token (registry and empire-pack-ci)
+        id: read-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            Empire-Plugin-Registry-Sponsors
+            empire-pack-ci
+          permission-contents: read
+      - name: Check out the 8.x registry
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
+          ref: 8.x
+          token: ${{ steps.read-token.outputs.token }}
+          path: registry
+          persist-credentials: false
+      - name: Check out empire-pack-ci at the pinned SHA
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/empire-pack-ci
+          ref: ${{ env.EMPIRE_PACK_CI_SHA }}
+          token: ${{ steps.read-token.outputs.token }}
+          path: ci
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Install PyYAML
+        run: python -m pip install pyyaml
+      - name: Pins
+        run: python repo/ci/pins.py --repo repo --registry registry/registry.yaml
+      - name: Mint a write token (this repo)
+        id: write-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: empire-default
+          permission-contents: write
+      - name: Tag the release commit
+        id: tag
+        env:
+          GH_TOKEN: ${{ steps.write-token.outputs.token }}
+          TOKEN: ${{ steps.write-token.outputs.token }}
+        run: |
+          version=$(python -c 'import yaml; print(yaml.safe_load(open("repo/pack/plugin.yaml"))["version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          tag="v$version"
+          head=$(git -C repo rev-parse HEAD)
+          # matching-refs returns [] (not 404) for an absent tag. An annotated
+          # tag points at a tag object, which is dereferenced to its commit.
+          read -r type sha < <(gh api "repos/$REPO/git/matching-refs/tags/$tag" \
+            --jq "map(select(.ref == \"refs/tags/$tag\")) | .[0] | \"\(.object.type // \"none\") \(.object.sha // \"-\")\"")
+          if [ "$type" = tag ]; then
+            sha=$(gh api "repos/$REPO/git/tags/$sha" --jq .object.sha)
+          fi
+          if [ "$type" != none ]; then
+            if [ "$sha" = "$head" ]; then
+              echo "Tag $tag already at $head; skipping."
+              exit 0
+            fi
+            echo "::error::tag $tag exists at $sha, not at $head"
+            exit 1
+          fi
+          b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$b64"
+          cd repo
+          git config user.name "empire-pack-ci"
+          git config user.email "noreply@bc-security.org"
+          git tag "$tag" "$head"
+          git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "refs/tags/$tag"
+      - name: Build the archive
+        id: build
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          python ci/ci/package.py repo --tag "v$VERSION" --out dist
+          archive=$(ls dist/*.tar.gz)
+          echo "archive=$(basename "$archive")" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(cut -d' ' -f1 "$archive.sha256")" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Create the release or verify its assets
+        id: release
+        env:
+          GH_TOKEN: ${{ steps.write-token.outputs.token }}
+          VERSION: ${{ steps.build.outputs.version }}
+          ARCHIVE: ${{ steps.build.outputs.archive }}
+        run: |
+          tag="v$VERSION"
+          assets=("dist/$ARCHIVE" "dist/$ARCHIVE.sha256")
+          if release=$(gh api "repos/$REPO/releases/tags/$tag" 2>err.txt); then
+            # Release exists: every asset must match by digest; missing ones
+            # are uploaded; a differing one is never replaced.
+            for file in "${assets[@]}"; do
+              name=$(basename "$file")
+              want="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+              have=$(jq -r --arg n "$name" '.assets[] | select(.name == $n) | .digest // "null"' <<<"$release")
+              if [ -z "$have" ]; then
+                echo "Uploading missing asset $name."
+                gh release upload "$tag" "$file" --repo "$REPO"
+              elif [ "$have" = "$want" ]; then
+                echo "Asset $name already uploaded with the same digest; skipping."
+              else
+                echo "::error::asset $name on $tag has digest $have, built $want"
+                exit 1
+              fi
+            done
+          elif grep -q 'HTTP 404' err.txt; then
+            gh release create "$tag" "${assets[@]}" --repo "$REPO" \
+              --title "$tag" --notes "Release $tag" --verify-tag
+          else
+            cat err.txt
+            exit 1
+          fi
+          url=$(gh api "repos/$REPO/releases/tags/$tag" \
+            --jq ".assets[] | select(.name == \"$ARCHIVE\") | .url")
+          [ -n "$url" ] || { echo "::error::asset $ARCHIVE not found on the release"; exit 1; }
+          echo "asset-url=$url" >> "$GITHUB_OUTPUT"
+  publish:
+    name: Open the registry PR
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a pinned empire-pack-ci SHA
+        run: |
+          echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
+            || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
+      - name: Check out empire-default at the release commit
+        uses: actions/checkout@v7
+        with:
+          path: pack-repo
+          persist-credentials: false
+      - name: Mint a read token (empire-pack-ci)
+        id: ci-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: empire-pack-ci
+          permission-contents: read
+      - name: Check out empire-pack-ci at the pinned SHA
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/empire-pack-ci
+          ref: ${{ env.EMPIRE_PACK_CI_SHA }}
+          token: ${{ steps.ci-token.outputs.token }}
+          path: ci
+          persist-credentials: false
+      - name: Mint a token (open the registry PR)
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: Empire-Plugin-Registry-Sponsors
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Check out the registry (8.x)
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
+          ref: 8.x
+          token: ${{ steps.app-token.outputs.token }}
+          path: registry
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Install PyYAML
+        run: python -m pip install pyyaml
+      - name: Add the registry entry and open a PR on 8.x
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TOKEN: ${{ steps.app-token.outputs.token }}
+          ASSET_URL: ${{ needs.package.outputs.asset-url }}
+          SHA256: ${{ needs.package.outputs.sha256 }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          name=empire-default
+          branch="pack/$name-$VERSION"
+          listed=$(python -c '
+          import os, yaml
+          reg = yaml.safe_load(open("registry/registry.yaml")) or {}
+          want = os.environ["VERSION"]
+          print(any(p["name"] == "empire-default" and str(v["name"]) == want
+              for p in reg.get("plugins") or [] for v in p.get("versions") or []))
+          ')
+          if [ "$listed" = True ]; then
+            echo "$name $VERSION is already in registry 8.x; skipping."
+            exit 0
+          fi
+          open=$(gh pr list --repo "$REGISTRY_REPO" --base 8.x --head "$branch" \
+            --state open --json number --jq length)
+          if [ "$open" -gt 0 ]; then
+            echo "A registry PR for $branch is already open; skipping."
+            exit 0
+          fi
+          python ci/ci/publish_entry.py --asset-url "$ASSET_URL" --sha256 "$SHA256" \
+            --pack-yaml pack-repo/pack/plugin.yaml --registry registry/registry.yaml
+          # Push over HTTPS with command-scoped auth so no token persists in the
+          # registry clone's config; origin stays tokenless.
+          b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$b64"
+          cd registry
+          git config user.name "empire-pack-ci"
+          git config user.email "noreply@bc-security.org"
+          git checkout -b "$branch"
+          git commit -am "$name $VERSION"
+          git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "$branch"
+          # The registry gate merges App PRs from pack/* once Registry CI is green.
+          gh pr create --repo "$REGISTRY_REPO" --base 8.x \
+            --head "$branch" --title "$name $VERSION" \
+            --body "Registry entry for $name $VERSION, from $REPO@v$VERSION."
