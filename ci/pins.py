@@ -128,6 +128,8 @@ def check(repo: Path, registry_path: Path) -> list[str]:
             if not isinstance(dep, dict):
                 continue
             dep_name, spec = dep.get("name"), str(dep.get("version") or "")
+            if not isinstance(dep_name, str):
+                continue
             if dep_name not in pins or not spec.strip():
                 continue
             try:

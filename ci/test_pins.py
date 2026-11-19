@@ -74,14 +74,16 @@ def test_unsatisfied_dependency_refuses(tmp_path):
 def test_dependency_outside_pins_ignored(tmp_path):
     repo, registry = _setup(
         tmp_path,
-        {"bof-trustedsec-sa": "1.2.0"},
+        {"csharp-core": "1.1.1", "bof-trustedsec-sa": "1.2.0"},
         {
+            "csharp-core": {"1.1.1": []},
             "bof-trustedsec-sa": {
                 "1.2.0": [
                     {"name": "other-pack", "version": ">=9"},
                     {"name": "csharp-core"},
+                    {"name": ["unhashable"], "version": ">=1"},
                 ]
-            }
+            },
         },
     )
     assert pins.check(repo, registry) == []
