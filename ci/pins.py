@@ -18,6 +18,7 @@ Only the standard library and PyYAML are used.
 import argparse
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import yaml
@@ -62,14 +63,14 @@ def check(repo: Path, registry_path: Path) -> list[str]:
     ):
         problems.append("default-set.yaml packs must be a list of pack names")
     else:
-        repeated = sorted({name for name in wanted if wanted.count(name) > 1})
+        repeated = sorted(name for name, n in Counter(wanted).items() if n > 1)
         if repeated:
             problems.append(
                 f"default-set.yaml lists {', '.join(repeated)} more than once"
             )
-        if set(wanted) != set(pins):
-            missing = sorted(set(wanted) - set(pins))
-            extra = sorted(set(pins) - set(wanted))
+        missing = sorted(set(wanted) - set(pins))
+        extra = sorted(set(pins) - set(wanted))
+        if missing or extra:
             problems.append(
                 "pins differ from default-set.yaml"
                 + (f"; not pinned: {', '.join(missing)}" if missing else "")
