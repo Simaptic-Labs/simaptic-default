@@ -6,7 +6,8 @@ Fails when:
 - ``pack/plugin.yaml`` is not a bare metapackage (a ``main``, ``modules_dir``,
   ``module_source_dir`` or ``python_deps``, a dependency with a ``registry:``
   key, or one that is not an exact ``==X.Y.Z`` pin);
-- the pinned names differ from ``default-set.yaml``;
+- ``default-set.yaml``'s ``packs`` is not a list of pack names, lists a pack
+  more than once, or names different packs than the pins;
 - a pin names a pack or version the registry does not hold;
 - the registry already lists this ``empire-default`` version with different
   dependencies.
@@ -17,6 +18,7 @@ Only the standard library and PyYAML are used.
 import argparse
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import yaml
@@ -54,15 +56,26 @@ def check(repo: Path, registry_path: Path) -> list[str]:
         if name in pins:
             problems.append(f"dependency {name} is pinned twice")
         pins[name] = match.group(1)
-    wanted = (default_set or {}).get("packs") or []
-    if sorted(wanted) != sorted(pins):
+    default_set = default_set or {}
+    wanted = (default_set.get("packs") or []) if isinstance(default_set, dict) else None
+    if not isinstance(wanted, list) or not all(
+        isinstance(name, str) and name for name in wanted
+    ):
+        problems.append("default-set.yaml packs must be a list of pack names")
+    else:
+        repeated = sorted(name for name, n in Counter(wanted).items() if n > 1)
+        if repeated:
+            problems.append(
+                f"default-set.yaml lists {', '.join(repeated)} more than once"
+            )
         missing = sorted(set(wanted) - set(pins))
         extra = sorted(set(pins) - set(wanted))
-        problems.append(
-            "pins differ from default-set.yaml"
-            + (f"; not pinned: {', '.join(missing)}" if missing else "")
-            + (f"; not in the set: {', '.join(extra)}" if extra else "")
-        )
+        if missing or extra:
+            problems.append(
+                "pins differ from default-set.yaml"
+                + (f"; not pinned: {', '.join(missing)}" if missing else "")
+                + (f"; not in the set: {', '.join(extra)}" if extra else "")
+            )
     held = {
         p.get("name"): {
             str(v.get("name")): v
