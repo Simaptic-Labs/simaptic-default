@@ -24,9 +24,9 @@ python ci/pins.py --registry <registry.yaml> [--repo <repo dir>]
 
 It fails when:
 
-- `pack/plugin.yaml` is not a bare metapackage (a `main`, `modules_dir` or
-  `module_source_dir`, a dependency with a `registry:` key, or one that is not an
-  exact `==X.Y.Z` pin);
+- `pack/plugin.yaml` is not a bare metapackage (a `main`, `modules_dir`,
+  `module_source_dir` or `python_deps`, a dependency with a `registry:` key, or
+  one that is not an exact `==X.Y.Z` pin);
 - the pinned names differ from `default-set.yaml`;
 - a pin names a pack or version the registry does not hold;
 - the registry already lists this `empire-default` version with different dependencies.
@@ -43,4 +43,7 @@ re-cut the bundle (see `empire-pack-ci`'s `docs/RELEASING.md`).
 ## BOF packs
 
 BOF packs are pinned like any other pack. `bof-trustedsec-sa` is in the default
-set; the other BOF packs are marketplace installs.
+set; the other BOF packs are marketplace installs. BOF packs depend on
+`csharp-core >=1.1.0` for the RunCOFF loader, so a BOF pack in the default set
+needs that `csharp-core` pinned with it. `pins.py` does not check a pin's own
+dependencies.
