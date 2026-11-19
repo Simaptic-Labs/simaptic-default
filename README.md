@@ -5,10 +5,8 @@ installed by default. It carries no modules of its own; every other pack is
 opt-in from the marketplace.
 
 - `pack/plugin.yaml` has `dependencies` only; each is `{name, version: "==X.Y.Z"}`.
-- `default-set.yaml` lists the packs `empire-default` pins — the lean core:
-  `situational-awareness`, `credentials` and `management` for PowerShell and
-  Python, the three C# packs (`csharp-core`, `csharp-ghostpack`,
-  `csharp-sharpsploit`) and `bof-trustedsec-sa` (10 packs).
+- `default-set.yaml` lists the packs `empire-default` pins — the lean core
+  across PowerShell, Python, C# and BOF.
 - `ci/pins.py` checks the pins against `default-set.yaml` and the registry.
 
 Empire installs `empire-default` from the offline module bundle at setup or first
