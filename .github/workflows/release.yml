@@ -28,6 +28,7 @@ jobs:
       asset-url: ${{ steps.release.outputs.asset-url }}
       sha256: ${{ steps.build.outputs.sha256 }}
       version: ${{ steps.build.outputs.version }}
+      commit: ${{ steps.tag.outputs.commit }}
     steps:
       - name: Require main and a pinned empire-pack-ci SHA
         run: |
@@ -92,31 +93,55 @@ jobs:
           TOKEN: ${{ steps.write-token.outputs.token }}
         run: |
           version=$(python -c 'import yaml; print(yaml.safe_load(open("repo/pack/plugin.yaml"))["version"])')
-          echo "version=$version" >> "$GITHUB_OUTPUT"
           tag="v$version"
           head=$(git -C repo rev-parse HEAD)
-          # matching-refs returns [] (not 404) for an absent tag. An annotated
-          # tag points at a tag object, which is dereferenced to its commit.
-          read -r type sha < <(gh api "repos/$REPO/git/matching-refs/tags/$tag" \
-            --jq "map(select(.ref == \"refs/tags/$tag\")) | .[0] | \"\(.object.type // \"none\") \(.object.sha // \"-\")\"")
-          if [ "$type" = tag ]; then
-            sha=$(gh api "repos/$REPO/git/tags/$sha" --jq .object.sha)
-          fi
-          if [ "$type" != none ]; then
-            if [ "$sha" = "$head" ]; then
-              echo "Tag $tag already at $head; skipping."
-              exit 0
-            fi
-            echo "::error::tag $tag exists at $sha, not at $head"
-            exit 1
-          fi
           b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
           echo "::add-mask::$b64"
-          cd repo
-          git config user.name "empire-pack-ci"
-          git config user.email "noreply@bc-security.org"
-          git tag "$tag" "$head"
-          git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "refs/tags/$tag"
+          # matching-refs returns [] (not 404) for an absent tag. An annotated
+          # tag points at a tag object, which is dereferenced to its commit.
+          endpoint="repos/$REPO/git/matching-refs/tags/$tag"
+          found=$(gh api "$endpoint" \
+            --jq "map(select(.ref == \"refs/tags/$tag\")) | .[0] | \"\(.object.type // \"none\") \(.object.sha // \"-\")\"") \
+            || { echo "::error::GET $endpoint failed"; exit 1; }
+          read -r type sha <<<"$found"
+          if [ -z "$type" ] || [ -z "$sha" ]; then
+            echo "::error::GET $endpoint returned no usable ref"
+            exit 1
+          fi
+          if [ "$type" = tag ]; then
+            endpoint="repos/$REPO/git/tags/$sha"
+            sha=$(gh api "$endpoint" --jq .object.sha) \
+              || { echo "::error::GET $endpoint failed"; exit 1; }
+            [ -n "$sha" ] || { echo "::error::GET $endpoint returned no commit"; exit 1; }
+          fi
+          if [ "$type" = none ]; then
+            cd repo
+            git config user.name "empire-pack-ci"
+            git config user.email "noreply@bc-security.org"
+            git tag "$tag" "$head"
+            git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "refs/tags/$tag"
+            commit=$head
+          elif [ "$sha" = "$head" ]; then
+            echo "Tag $tag already at $head; skipping."
+            commit=$head
+          else
+            # main has moved since the release commit (or plugin.yaml was edited
+            # without a version change). Resume against the tagged commit when
+            # it holds the same version; any other mismatch is a hard failure.
+            git -C repo -c http.extraheader="AUTHORIZATION: basic $b64" fetch --no-tags origin "$sha"
+            tagged=$(git -C repo show "$sha:pack/plugin.yaml" \
+              | python -c 'import sys, yaml; print(yaml.safe_load(sys.stdin)["version"])')
+            if [ "$tagged" != "$version" ]; then
+              echo "::error::tag $tag is at $sha, whose plugin.yaml says $tagged, not $version"
+              exit 1
+            fi
+            echo "Tag $tag is at $sha, not HEAD $head; releasing the tagged commit."
+            git -C repo checkout --detach "$sha"
+            python repo/ci/pins.py --repo repo --registry registry/registry.yaml
+            commit=$sha
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Build the archive
         id: build
         env:
@@ -136,14 +161,33 @@ jobs:
         run: |
           tag="v$VERSION"
           assets=("dist/$ARCHIVE" "dist/$ARCHIVE.sha256")
-          if release=$(gh api "repos/$REPO/releases/tags/$tag" 2>err.txt); then
+          # Draft releases are invisible to releases/tags/<tag>, so list them
+          # all: a partial `gh release create` must not be repeated.
+          list_release() {
+            gh api --paginate "repos/$REPO/releases" \
+              --jq ".[] | select(.tag_name == \"$tag\")" \
+              || { echo "::error::GET repos/$REPO/releases failed" >&2; return 1; }
+          }
+          release=$(list_release)
+          count=$(jq -s length <<<"$release")
+          if [ "$count" -gt 1 ]; then
+            echo "::error::$count releases have tag $tag"
+            exit 1
+          fi
+          if [ "$count" -eq 1 ]; then
             # Release exists: every asset must match by digest; missing ones
-            # are uploaded; a differing one is never replaced.
+            # are uploaded; a differing one is never replaced. A draft with
+            # missing assets is a failed earlier create and needs a human.
+            draft=$(jq -r .draft <<<"$release")
             for file in "${assets[@]}"; do
               name=$(basename "$file")
               want="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
               have=$(jq -r --arg n "$name" '.assets[] | select(.name == $n) | .digest // "null"' <<<"$release")
               if [ -z "$have" ]; then
+                if [ "$draft" = true ]; then
+                  echo "::error::draft release $tag is missing asset $name"
+                  exit 1
+                fi
                 echo "Uploading missing asset $name."
                 gh release upload "$tag" "$file" --repo "$REPO"
               elif [ "$have" = "$want" ]; then
@@ -153,15 +197,11 @@ jobs:
                 exit 1
               fi
             done
-          elif grep -q 'HTTP 404' err.txt; then
+          else
             gh release create "$tag" "${assets[@]}" --repo "$REPO" \
               --title "$tag" --notes "Release $tag" --verify-tag
-          else
-            cat err.txt
-            exit 1
           fi
-          url=$(gh api "repos/$REPO/releases/tags/$tag" \
-            --jq ".assets[] | select(.name == \"$ARCHIVE\") | .url")
+          url=$(list_release | jq -r --arg n "$ARCHIVE" '.assets[] | select(.name == $n) | .url')
           [ -n "$url" ] || { echo "::error::asset $ARCHIVE not found on the release"; exit 1; }
           echo "asset-url=$url" >> "$GITHUB_OUTPUT"
   publish:
@@ -173,9 +213,10 @@ jobs:
         run: |
           echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
             || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
-      - name: Check out empire-default at the release commit
+      - name: Check out empire-default at the released commit
         uses: actions/checkout@v7
         with:
+          ref: ${{ needs.package.outputs.commit }}
           path: pack-repo
           persist-credentials: false
       - name: Mint a read token (empire-pack-ci)
@@ -257,7 +298,9 @@ jobs:
           git config user.email "noreply@bc-security.org"
           git checkout -b "$branch"
           git commit -am "$name $VERSION"
-          git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "$branch"
+          # Force: the branch is bot-owned, and a retry after a failed `gh pr create`
+          # (or a closed unmerged PR) must replace what an earlier run pushed.
+          git -c http.extraheader="AUTHORIZATION: basic $b64" push --force origin "$branch"
           # The registry gate merges App PRs from pack/* once Registry CI is green.
           gh pr create --repo "$REGISTRY_REPO" --base 8.x \
             --head "$branch" --title "$name $VERSION" \

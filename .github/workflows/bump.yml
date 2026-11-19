@@ -22,8 +22,10 @@ jobs:
     name: Routine in-major bump
     runs-on: ubuntu-latest
     steps:
-      - name: Require a pinned empire-pack-ci SHA
+      - name: Require main and a pinned empire-pack-ci SHA
         run: |
+          [ "$GITHUB_REF" = refs/heads/main ] \
+            || { echo "::error::bump runs from main only"; exit 1; }
           echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
             || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
       - name: Check out empire-default (main)
@@ -106,10 +108,13 @@ jobs:
   majors:
     name: Major-bump PRs
     needs: routine
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require a pinned empire-pack-ci SHA
+      - name: Require main and a pinned empire-pack-ci SHA
         run: |
+          [ "$GITHUB_REF" = refs/heads/main ] \
+            || { echo "::error::bump runs from main only"; exit 1; }
           echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
             || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
       - name: Check out empire-default (main, after any routine bump)
