@@ -6,7 +6,8 @@ Fails when:
 - ``pack/plugin.yaml`` is not a bare metapackage (a ``main``, ``modules_dir``,
   ``module_source_dir`` or ``python_deps``, a dependency with a ``registry:``
   key, or one that is not an exact ``==X.Y.Z`` pin);
-- the pinned names differ from ``default-set.yaml``;
+- ``default-set.yaml`` lists a pack more than once, or the pinned names differ
+  from it;
 - a pin names a pack or version the registry does not hold;
 - the registry already lists this ``empire-default`` version with different
   dependencies.
@@ -55,7 +56,10 @@ def check(repo: Path, registry_path: Path) -> list[str]:
             problems.append(f"dependency {name} is pinned twice")
         pins[name] = match.group(1)
     wanted = (default_set or {}).get("packs") or []
-    if sorted(wanted) != sorted(pins):
+    repeated = sorted({name for name in wanted if wanted.count(name) > 1})
+    if repeated:
+        problems.append(f"default-set.yaml lists {', '.join(repeated)} more than once")
+    if set(wanted) != set(pins):
         missing = sorted(set(wanted) - set(pins))
         extra = sorted(set(pins) - set(wanted))
         problems.append(
