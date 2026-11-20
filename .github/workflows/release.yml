@@ -177,7 +177,8 @@ jobs:
           if [ "$count" -eq 1 ]; then
             # Release exists: every asset must match by digest; missing ones
             # are uploaded; a differing one is never replaced. A draft with
-            # missing assets is a failed earlier create and needs a human.
+            # missing assets is a failed earlier create and needs a human; a
+            # draft with every asset matching is published below.
             draft=$(jq -r .draft <<<"$release")
             for file in "${assets[@]}"; do
               name=$(basename "$file")
@@ -197,11 +198,23 @@ jobs:
                 exit 1
               fi
             done
+            if [ "$draft" = true ]; then
+              # `gh release create` uploads to a draft, then publishes it; a run
+              # that died in between leaves a complete draft, whose assets
+              # installs and the registry gate can't read.
+              echo "Publishing complete draft release $tag."
+              gh release edit "$tag" --repo "$REPO" --draft=false
+            fi
           else
             gh release create "$tag" "${assets[@]}" --repo "$REPO" \
               --title "$tag" --notes "Release $tag" --verify-tag
           fi
-          url=$(list_release | jq -r --arg n "$ARCHIVE" '.assets[] | select(.name == $n) | .url')
+          release=$(list_release)
+          if [ "$(jq -r .draft <<<"$release")" != false ]; then
+            echo "::error::release $tag is not published"
+            exit 1
+          fi
+          url=$(jq -r --arg n "$ARCHIVE" '.assets[] | select(.name == $n) | .url' <<<"$release")
           [ -n "$url" ] || { echo "::error::asset $ARCHIVE not found on the release"; exit 1; }
           echo "asset-url=$url" >> "$GITHUB_OUTPUT"
   publish:
