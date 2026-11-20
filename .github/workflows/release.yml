@@ -29,7 +29,7 @@ jobs:
     outputs:
       asset-url: ${{ steps.release.outputs.asset-url }}
       sha256: ${{ steps.build.outputs.sha256 }}
-      version: ${{ steps.build.outputs.version }}
+      version: ${{ steps.tag.outputs.version }}
       commit: ${{ steps.tag.outputs.commit }}
     steps:
       - name: Require main and a pinned empire-pack-ci SHA
@@ -58,7 +58,7 @@ jobs:
       - name: Check out the 8.x registry
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
+          repository: ${{ env.REGISTRY_REPO }}
           ref: 8.x
           token: ${{ steps.read-token.outputs.token }}
           path: registry
@@ -92,14 +92,13 @@ jobs:
         id: tag
         env:
           GH_TOKEN: ${{ steps.write-token.outputs.token }}
-          TOKEN: ${{ steps.write-token.outputs.token }}
         run: |
           version=$(python -c 'import yaml; print(yaml.safe_load(open("repo/pack/plugin.yaml"))["version"])')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
             || { echo "::error::pack/plugin.yaml version '$version' is not X.Y.Z"; exit 1; }
           tag="v$version"
           head=$(git -C repo rev-parse HEAD)
-          b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          b64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$b64"
           # matching-refs returns [] (not 404) for an absent tag. An annotated
           # tag points at a tag object, which is dereferenced to its commit.
@@ -120,8 +119,6 @@ jobs:
           fi
           if [ "$type" = none ]; then
             cd repo
-            git config user.name "empire-pack-ci"
-            git config user.email "noreply@bc-security.org"
             git tag "$tag" "$head"
             git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "refs/tags/$tag"
             commit=$head
@@ -163,12 +160,11 @@ jobs:
             || { echo "::error::$archive.sha256 holds no sha256"; exit 1; }
           echo "archive=$(basename "$archive")" >> "$GITHUB_OUTPUT"
           echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Create the release or verify its assets
         id: release
         env:
           GH_TOKEN: ${{ steps.write-token.outputs.token }}
-          VERSION: ${{ steps.build.outputs.version }}
+          VERSION: ${{ steps.tag.outputs.version }}
           ARCHIVE: ${{ steps.build.outputs.archive }}
         run: |
           tag="v$VERSION"
@@ -274,7 +270,7 @@ jobs:
       - name: Check out the registry (8.x)
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
+          repository: ${{ env.REGISTRY_REPO }}
           ref: 8.x
           token: ${{ steps.app-token.outputs.token }}
           path: registry
@@ -288,7 +284,6 @@ jobs:
       - name: Add the registry entry and open a PR on 8.x
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          TOKEN: ${{ steps.app-token.outputs.token }}
           ASSET_URL: ${{ needs.package.outputs.asset-url }}
           SHA256: ${{ needs.package.outputs.sha256 }}
           VERSION: ${{ needs.package.outputs.version }}
@@ -296,12 +291,12 @@ jobs:
           name=empire-default
           branch="pack/$name-$VERSION"
           listed=$(python -c '
-          import os, yaml
+          import os, sys, yaml
           reg = yaml.safe_load(open("registry/registry.yaml")) or {}
           want = os.environ["VERSION"]
-          print(any(p["name"] == "empire-default" and str(v["name"]) == want
+          print(any(p["name"] == sys.argv[1] and str(v["name"]) == want
               for p in reg.get("plugins") or [] for v in p.get("versions") or []))
-          ')
+          ' "$name")
           if [ "$listed" = True ]; then
             echo "$name $VERSION is already in registry 8.x; skipping."
             exit 0
@@ -316,7 +311,7 @@ jobs:
             --pack-yaml pack-repo/pack/plugin.yaml --registry registry/registry.yaml
           # Push over HTTPS with command-scoped auth so no token persists in the
           # registry clone's config; origin stays tokenless.
-          b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          b64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$b64"
           cd registry
           git config user.name "empire-pack-ci"

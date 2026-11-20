@@ -123,14 +123,16 @@ def check(repo: Path, registry_path: Path) -> list[str]:
         elif version not in held[name]:
             problems.append(f"{name} {version}: not in the registry")
     for name, version in sorted(pins.items()):
-        entry = held.get(name, {}).get(version)
-        for dep in (entry or {}).get("dependencies") or []:
+        entry = held.get(name, {}).get(version) or {}
+        for dep in entry.get("dependencies") or []:
             if not isinstance(dep, dict):
                 continue
             dep_name, spec = dep.get("name"), str(dep.get("version") or "")
-            if not isinstance(dep_name, str):
-                continue
-            if dep_name not in pins or not spec.strip():
+            if (
+                not isinstance(dep_name, str)
+                or dep_name not in pins
+                or not spec.strip()
+            ):
                 continue
             try:
                 met = _satisfies(pins[dep_name], spec)

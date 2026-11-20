@@ -44,34 +44,6 @@ def _setup(tmp_path, pinned, registry_packs):
     return repo, registry
 
 
-def test_satisfied_dependencies_pass(tmp_path):
-    repo, registry = _setup(
-        tmp_path,
-        {"csharp-core": "1.1.1", "bof-trustedsec-sa": "1.2.0"},
-        {
-            "csharp-core": {"1.1.1": []},
-            "bof-trustedsec-sa": {
-                "1.2.0": [{"name": "csharp-core", "version": ">=1.1.0,<2"}]
-            },
-        },
-    )
-    assert pins.check(repo, registry) == []
-
-
-def test_unsatisfied_dependency_refuses(tmp_path):
-    repo, registry = _setup(
-        tmp_path,
-        {"csharp-core": "1.1.1", "bof-trustedsec-sa": "1.2.0"},
-        {
-            "csharp-core": {"1.1.1": []},
-            "bof-trustedsec-sa": {"1.2.0": [{"name": "csharp-core", "version": ">=2"}]},
-        },
-    )
-    assert pins.check(repo, registry) == [
-        "bof-trustedsec-sa 1.2.0 needs csharp-core >=2, which the pins don't satisfy"
-    ]
-
-
 def test_dependency_outside_pins_ignored(tmp_path):
     repo, registry = _setup(
         tmp_path,
@@ -88,22 +60,6 @@ def test_dependency_outside_pins_ignored(tmp_path):
         },
     )
     assert pins.check(repo, registry) == []
-
-
-def test_unsupported_specifier_is_a_problem(tmp_path):
-    repo, registry = _setup(
-        tmp_path,
-        {"csharp-core": "1.1.1", "bof-trustedsec-sa": "1.2.0"},
-        {
-            "csharp-core": {"1.1.1": []},
-            "bof-trustedsec-sa": {
-                "1.2.0": [{"name": "csharp-core", "version": "~=1.1"}]
-            },
-        },
-    )
-    problems = pins.check(repo, registry)
-    assert len(problems) == 1
-    assert "unsupported version specifier" in problems[0]
 
 
 @pytest.mark.parametrize(
@@ -134,6 +90,8 @@ def test_unsupported_specifier_is_a_problem(tmp_path):
         ("1.1.0", "==1.1", True),
         ("2.0.0", ">=2", True),
         ("1.1.1", " >= 1.1.0 , < 2 ", True),
+        ("1.1.1", ">=1.1.0,<2", True),
+        ("1.1.1", ">=2", False),
     ],
 )
 def test_dependency_specifier(tmp_path, pinned, spec, ok):
@@ -156,7 +114,9 @@ def test_dependency_specifier(tmp_path, pinned, spec, ok):
     assert pins.check(repo, registry) == expected
 
 
-@pytest.mark.parametrize("spec", [">=1.2.3.4", ">=1.0.0rc1", ">=1,", "1.1.1", "*"])
+@pytest.mark.parametrize(
+    "spec", ["~=1.1", ">=1.2.3.4", ">=1.0.0rc1", ">=1,", "1.1.1", "*"]
+)
 def test_malformed_specifier_is_a_problem(tmp_path, spec):
     repo, registry = _setup(
         tmp_path,

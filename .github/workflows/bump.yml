@@ -17,7 +17,6 @@ env:
   # (ledger Ruling 19); that re-pin is required, not cosmetic.
   EMPIRE_PACK_CI_SHA: '6480ea611bddbd78ff60f42f28dfa1333fe9c08f'
   REPO: BC-SECURITY/empire-default
-  REGISTRY_REPO: BC-SECURITY/Empire-Plugin-Registry-Sponsors
 jobs:
   routine:
     name: Routine in-major bump
@@ -171,7 +170,6 @@ jobs:
       - name: Open or refresh a PR per newer major
         env:
           GH_TOKEN: ${{ steps.write-token.outputs.token }}
-          TOKEN: ${{ steps.write-token.outputs.token }}
         run: |
           # Existing bot/major-* PRs of any state: closed and merged ones are
           # skipped by `majors` so a declined major is not reopened.
@@ -186,18 +184,15 @@ jobs:
           # it would read as "no majors" and exit green.
           count=$(jq -e 'if type == "array" then length else error("not a JSON array") end' <<<"$majors")
           [ "$count" -gt 0 ] || { echo "No major bumps."; exit 0; }
-          entries=$(jq -c '.[]' <<<"$majors")
+          entries=$(jq -r '.[] | [.pack, .major, .branch] | @tsv' <<<"$majors")
           gh label create major-bump --repo "$REPO" --force \
             --color B60205 --description "Major pack bump; needs a human to review and merge"
-          b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          b64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$b64"
           cd repo
           git config user.name "empire-pack-ci"
           git config user.email "noreply@bc-security.org"
-          while read -r entry; do
-            pack=$(jq -r .pack <<<"$entry")
-            major=$(jq -r .major <<<"$entry")
-            branch=$(jq -r .branch <<<"$entry")
+          while IFS=$'\t' read -r pack major branch; do
             git checkout -B "$branch" origin/main
             out=$(python ../ci/ci/default_bump.py apply-major --repo . \
               --registry ../registry/registry.yaml --pack "$pack" --major "$major")
@@ -205,10 +200,10 @@ jobs:
               version=*) version=${out#version=} ;;
               *) echo "::error::unexpected apply-major output for $pack $major"; exit 1 ;;
             esac
-            git add pack/plugin.yaml CHANGELOG.md
-            git commit -m "empire-default $version: $pack major $major"
-            git -c http.extraheader="AUTHORIZATION: basic $b64" push --force origin "$branch"
             title="empire-default $version: $pack major $major"
+            git add pack/plugin.yaml CHANGELOG.md
+            git commit -m "$title"
+            git -c http.extraheader="AUTHORIZATION: basic $b64" push --force origin "$branch"
             body="Bump $pack to its newest $major.x release. Major bumps are never applied by a bot: review the module changes, then merge."
             open=$(gh pr list --repo "$REPO" --head "$branch" --state open --json number --jq '.[0].number // empty')
             if [ -n "$open" ]; then

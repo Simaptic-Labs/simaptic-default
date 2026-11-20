@@ -1,4 +1,5 @@
-"""Run release.yml's and bump.yml's shell steps against local git repos and a fake ``gh``.
+"""Run release.yml's and bump.yml's shell steps against local git repos and a
+fake ``gh``.
 
 Each test extracts one step's ``run:`` block and executes it the way a hosted
 runner does (``bash -e``), with ``gh`` replaced by a stub that serves and
@@ -25,7 +26,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 FAKE_GH = """\
-import json, os, subprocess, sys
+import hashlib, json, os, subprocess, sys
 
 state_path = os.environ["GH_STATE"]
 state = json.load(open(state_path))
@@ -39,6 +40,11 @@ def emit(data):
         subprocess.run(["jq", "-r", flt], input=json.dumps(data), text=True, check=True)
     else:
         print(json.dumps(data))
+
+def asset(path):
+    name = os.path.basename(path)
+    digest = "sha256:" + hashlib.sha256(open(path, "rb").read()).hexdigest()
+    return {"name": name, "digest": digest, "url": f"https://api.github.com/x/{name}"}
 
 if args[0] == "api":
     path = next(a for a in args[1:] if not a.startswith("-") and "/" in a)
@@ -62,19 +68,12 @@ elif args[:2] == ["release", "edit"]:
                 r["draft"] = False
 elif args[:2] == ["release", "upload"]:
     tag, path = args[2], args[3]
-    digest = "sha256:" + __import__("hashlib").sha256(open(path, "rb").read()).hexdigest()
-    name = os.path.basename(path)
     for r in state["releases"]:
         if r["tag_name"] == tag:
-            r["assets"].append({"name": name, "digest": digest, "url": f"https://api.github.com/x/{name}"})
+            r["assets"].append(asset(path))
 elif args[:2] == ["release", "create"]:
     tag = args[2]
-    files = [a for a in args[3:] if a.startswith("dist/")]
-    assets = []
-    for path in files:
-        digest = "sha256:" + __import__("hashlib").sha256(open(path, "rb").read()).hexdigest()
-        name = os.path.basename(path)
-        assets.append({"name": name, "digest": digest, "url": f"https://api.github.com/x/{name}"})
+    assets = [asset(a) for a in args[3:] if a.startswith("dist/")]
     state["releases"].append({"tag_name": tag, "draft": False, "assets": assets})
 else:
     sys.exit(f"fake gh: unexpected args {args}")
@@ -99,13 +98,11 @@ def _run(
     job: str = "package",
 ):
     bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
+    bin_dir.mkdir()
     gh = bin_dir / "gh"
     gh.write_text(f"#!{sys.executable}\n" + FAKE_GH)
     gh.chmod(0o755)
-    python = bin_dir / "python"
-    if not python.exists():
-        python.symlink_to(sys.executable)
+    (bin_dir / "python").symlink_to(sys.executable)
     (tmp_path / "state.json").write_text(json.dumps(state))
     script = tmp_path / "step.sh"
     script.write_text(_step(step, workflow, job))
@@ -132,10 +129,11 @@ def _run(
     outputs = dict(
         line.split("=", 1) for line in output.read_text().splitlines() if "=" in line
     )
-    calls = [
-        json.loads(line)
-        for line in (tmp_path / "gh.log").read_text().splitlines()
-    ] if (tmp_path / "gh.log").exists() else []
+    calls = (
+        [json.loads(line) for line in (tmp_path / "gh.log").read_text().splitlines()]
+        if (tmp_path / "gh.log").exists()
+        else []
+    )
     return proc, outputs, json.loads((tmp_path / "state.json").read_text()), calls
 
 
@@ -193,7 +191,9 @@ def _tag_setup(tmp_path: Path, version: str, change: str | None):
         (repo / "README.md").write_text("two\n")
     if change:
         _git(repo, "commit", "-qam", "two")
-    refs = [{"ref": f"refs/tags/v{version}", "object": {"type": "commit", "sha": tagged}}]
+    refs = [
+        {"ref": f"refs/tags/v{version}", "object": {"type": "commit", "sha": tagged}}
+    ]
     return tagged, _git(repo, "rev-parse", "HEAD"), refs
 
 
@@ -255,6 +255,7 @@ def _release(draft: bool, digests: dict) -> dict:
     }
 
 
+RELEASE_STEP = "Create the release or verify its assets"
 RELEASE_ENV = {"VERSION": "2.0.0", "ARCHIVE": ARCHIVE}
 
 
@@ -262,7 +263,7 @@ def test_complete_draft_release_is_published(tmp_path):
     digests = _dist(tmp_path)
     proc, out, state, calls = _run(
         tmp_path,
-        "Create the release or verify its assets",
+        RELEASE_STEP,
         RELEASE_ENV,
         {"releases": [_release(True, digests)]},
     )
@@ -276,7 +277,7 @@ def test_draft_that_stays_draft_is_refused(tmp_path):
     digests = _dist(tmp_path)
     proc, out, _, _ = _run(
         tmp_path,
-        "Create the release or verify its assets",
+        RELEASE_STEP,
         RELEASE_ENV,
         {"releases": [_release(True, digests)], "publish_works": False},
     )
@@ -289,7 +290,7 @@ def test_published_release_with_equal_assets_is_left_alone(tmp_path):
     digests = _dist(tmp_path)
     proc, out, _, calls = _run(
         tmp_path,
-        "Create the release or verify its assets",
+        RELEASE_STEP,
         RELEASE_ENV,
         {"releases": [_release(False, digests)]},
     )
@@ -302,7 +303,7 @@ def test_missing_release_is_created(tmp_path):
     _dist(tmp_path)
     proc, out, state, _ = _run(
         tmp_path,
-        "Create the release or verify its assets",
+        RELEASE_STEP,
         RELEASE_ENV,
         {"releases": []},
     )
@@ -318,7 +319,7 @@ def test_release_relisting_failure_is_reported_as_such(tmp_path):
     digests = _dist(tmp_path)
     proc, out, _, _ = _run(
         tmp_path,
-        "Create the release or verify its assets",
+        RELEASE_STEP,
         RELEASE_ENV,
         {"releases": [_release(False, digests)], "fail_list_from": 2},
     )
