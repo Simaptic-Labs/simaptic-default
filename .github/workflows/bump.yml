@@ -2,7 +2,8 @@ name: Bump
 # Bot bumps for empire-default. `routine` applies the in-major pin updates and
 # pushes straight to main; `majors` opens one PR per newer major (never merged
 # by a bot). Pushes use the App token (not GITHUB_TOKEN) so that release.yml's
-# push trigger fires on the bump commit. Dispatched by the registry reconcile.
+# push trigger fires on the bump commit. Dispatched by the registry reconcile,
+# and by empire-pack-ci's bundle.yml when a cut finds a release is needed.
 on:
   workflow_dispatch:
 permissions:
@@ -11,9 +12,9 @@ concurrency:
   group: default-bump
   cancel-in-progress: false
 env:
-  # Re-pin to the empire-pack-ci merge commit once the release-automation PR
-  # lands; this is currently the local pack-ci branch HEAD that holds
-  # ci/default_bump.py.
+  # Pre-merge placeholder: an empire-pack-ci release-automation branch commit
+  # holding ci/default_bump.py. Re-pin to the merged pack-ci commit at rollout
+  # (ledger Ruling 19); that re-pin is required, not cosmetic.
   EMPIRE_PACK_CI_SHA: '6480ea611bddbd78ff60f42f28dfa1333fe9c08f'
   REPO: BC-SECURITY/empire-default
   REGISTRY_REPO: BC-SECURITY/Empire-Plugin-Registry-Sponsors

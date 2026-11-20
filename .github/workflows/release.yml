@@ -1,9 +1,11 @@
 name: Release
 # Idempotent release of empire-default: tag, GitHub release asset, registry PR.
 # Each step skips when already done, so a re-run after a partial failure
-# resumes where it stopped. empire-default is exempt from the release-origin
-# check. Tokens are minted by the GitHub App (never GITHUB_TOKEN cross-repo) so
-# the tag push and registry PR behave like a human's.
+# resumes where it stopped (the archive is rebuilt, and package.py is
+# reproducible, so its digest matches an uploaded asset). The registry gate
+# doesn't run the release-origin check for empire-default. Tokens are minted by
+# the GitHub App (never GITHUB_TOKEN cross-repo) so the tag push and registry
+# PR trigger downstream workflows and the gate recognises the PR as the App's.
 on:
   workflow_dispatch:
   push:
@@ -15,8 +17,8 @@ concurrency:
   group: default-release
   cancel-in-progress: false
 env:
-  # Re-pin to the empire-pack-ci merge commit once the release-automation PR
-  # lands; this is currently the local pack-ci branch HEAD.
+  # Pre-merge placeholder: an empire-pack-ci release-automation branch commit.
+  # Re-pin to the merged pack-ci commit at rollout (ledger Ruling 19).
   EMPIRE_PACK_CI_SHA: '6480ea611bddbd78ff60f42f28dfa1333fe9c08f'
   REPO: BC-SECURITY/empire-default
   REGISTRY_REPO: BC-SECURITY/Empire-Plugin-Registry-Sponsors
