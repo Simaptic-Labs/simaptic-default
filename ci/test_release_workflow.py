@@ -208,6 +208,16 @@ def test_resume_at_tag_refuses_when_pack_changed_at_same_version(tmp_path):
     assert "commit" not in out
 
 
+def test_tag_step_refuses_a_version_that_is_not_xyz(tmp_path):
+    _tag_setup(tmp_path, "2.0", None)
+    proc, _, _, calls = _run(
+        tmp_path, "Tag the release commit", {}, {"releases": [], "refs": []}
+    )
+    assert proc.returncode != 0
+    assert "is not X.Y.Z" in proc.stdout
+    assert calls == []  # refused before any API call or tag push
+
+
 # --- Create the release or verify its assets ---------------------------------
 
 ARCHIVE = "empire_default-2.0.0.tar.gz"
