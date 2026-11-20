@@ -4,6 +4,12 @@ All notable changes to `empire-default-sponsors` are documented here, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. The version
 rises with every change to the set of pinned packs.
 
+## [1.5.0]
+
+### Changed
+
+- `bof-trustedsec-sa` `==1.0.1` to `==1.1.0`.
+
 ## [1.4.0]
 
 ### Changed
