@@ -17,9 +17,8 @@ concurrency:
   group: default-release
   cancel-in-progress: false
 env:
-  # Pre-merge placeholder: an empire-pack-ci release-automation branch commit.
-  # Re-pin to the merged pack-ci commit at rollout (ledger Ruling 19).
-  EMPIRE_PACK_CI_SHA: '6480ea611bddbd78ff60f42f28dfa1333fe9c08f'
+  # empire-pack-ci main at the release-automation merge (empire-pack-ci#8).
+  EMPIRE_PACK_CI_SHA: 'e3842d1b694c0670dac2387a3b54da24e9ed6641'
   REPO: BC-SECURITY/empire-default
   REGISTRY_REPO: BC-SECURITY/Empire-Plugin-Registry-Sponsors
 jobs:
