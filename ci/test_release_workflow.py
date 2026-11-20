@@ -188,6 +188,26 @@ def _tag_setup(tmp_path: Path, version: str, change: str | None):
     return tagged, _git(repo, "rev-parse", "HEAD"), refs
 
 
+def test_resume_at_tag_releases_tagged_commit_when_pack_unchanged(tmp_path):
+    tagged, head, refs = _tag_setup(tmp_path, "2.0.0", "readme")
+    assert tagged != head
+    proc, out, _, _ = _run(
+        tmp_path, "Tag the release commit", {}, {"releases": [], "refs": refs}
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert out == {"version": "2.0.0", "commit": tagged}
+
+
+def test_resume_at_tag_refuses_when_pack_changed_at_same_version(tmp_path):
+    _, _, refs = _tag_setup(tmp_path, "2.0.0", "pins")
+    proc, out, _, _ = _run(
+        tmp_path, "Tag the release commit", {}, {"releases": [], "refs": refs}
+    )
+    assert proc.returncode != 0
+    assert "pack/ changed between v2.0.0" in proc.stdout
+    assert "commit" not in out
+
+
 # --- Create the release or verify its assets ---------------------------------
 
 ARCHIVE = "empire_default-2.0.0.tar.gz"

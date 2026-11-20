@@ -125,9 +125,10 @@ jobs:
             echo "Tag $tag already at $head; skipping."
             commit=$head
           else
-            # main has moved since the release commit (or plugin.yaml was edited
-            # without a version change). Resume against the tagged commit when
-            # it holds the same version; any other mismatch is a hard failure.
+            # main has moved since the release commit. Resume against the
+            # tagged commit when it holds the same version and the same pack/
+            # tree; any other mismatch is a hard failure, since releasing the
+            # tagged tree would silently drop main's pack/ change.
             git -C repo -c http.extraheader="AUTHORIZATION: basic $b64" fetch --no-tags origin "$sha"
             tagged=$(git -C repo show "$sha:pack/plugin.yaml" \
               | python -c 'import sys, yaml; print(yaml.safe_load(sys.stdin)["version"])')
@@ -135,6 +136,10 @@ jobs:
               echo "::error::tag $tag is at $sha, whose plugin.yaml says $tagged, not $version"
               exit 1
             fi
+            git -C repo diff --quiet "$sha" "$head" -- pack/ || {
+              echo "::error::pack/ changed between $tag ($sha) and HEAD $head without a version bump"
+              exit 1
+            }
             echo "Tag $tag is at $sha, not HEAD $head; releasing the tagged commit."
             git -C repo checkout --detach "$sha"
             python repo/ci/pins.py --repo repo --registry registry/registry.yaml
