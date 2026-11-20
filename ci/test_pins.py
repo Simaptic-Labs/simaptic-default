@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -103,3 +104,68 @@ def test_unsupported_specifier_is_a_problem(tmp_path):
     problems = pins.check(repo, registry)
     assert len(problems) == 1
     assert "unsupported version specifier" in problems[0]
+
+
+@pytest.mark.parametrize(
+    "pinned,spec,ok",
+    [
+        # The dependency's pin is what's compared, not the dependent's version
+        # (bof-trustedsec-sa is at 1.2.0 here).
+        ("1.1.1", ">=1.2.0", False),
+        ("1.1.1", ">=1.1.1", True),
+        ("1.1.0", ">=1.1.1", False),
+        ("1.1.1", ">1.1.1", False),
+        ("1.1.2", ">1.1.1", True),
+        ("1.1.1", "<1.1.1", False),
+        ("1.1.0", "<1.1.1", True),
+        ("1.1.1", "<=1.1.1", True),
+        ("1.1.2", "<=1.1.1", False),
+        ("1.1.1", "==1.1.1", True),
+        ("1.1.2", "==1.1.1", False),
+        ("1.1.1", "!=1.1.1", False),
+        ("1.1.2", "!=1.1.1", True),
+        # Every clause must hold, the second one included.
+        ("1.1.1", ">=1.0,<1.1", False),
+        ("1.0.5", ">=1.0,<1.1", True),
+        ("0.9.0", ">=1.0,<1.1", False),
+        # Components compare as numbers, and short versions pad with zeros.
+        ("1.10.0", ">=1.9", True),
+        ("1.10.0", "<1.9", False),
+        ("1.1.0", "==1.1", True),
+        ("2.0.0", ">=2", True),
+        ("1.1.1", " >= 1.1.0 , < 2 ", True),
+    ],
+)
+def test_dependency_specifier(tmp_path, pinned, spec, ok):
+    repo, registry = _setup(
+        tmp_path,
+        {"csharp-core": pinned, "bof-trustedsec-sa": "1.2.0"},
+        {
+            "csharp-core": {pinned: []},
+            "bof-trustedsec-sa": {"1.2.0": [{"name": "csharp-core", "version": spec}]},
+        },
+    )
+    expected = (
+        []
+        if ok
+        else [
+            f"bof-trustedsec-sa 1.2.0 needs csharp-core {spec}, "
+            "which the pins don't satisfy"
+        ]
+    )
+    assert pins.check(repo, registry) == expected
+
+
+@pytest.mark.parametrize("spec", [">=1.2.3.4", ">=1.0.0rc1", ">=1,", "1.1.1", "*"])
+def test_malformed_specifier_is_a_problem(tmp_path, spec):
+    repo, registry = _setup(
+        tmp_path,
+        {"csharp-core": "1.1.1", "bof-trustedsec-sa": "1.2.0"},
+        {
+            "csharp-core": {"1.1.1": []},
+            "bof-trustedsec-sa": {"1.2.0": [{"name": "csharp-core", "version": spec}]},
+        },
+    )
+    assert pins.check(repo, registry) == [
+        f"bof-trustedsec-sa 1.2.0: unsupported version specifier {spec!r}"
+    ]
