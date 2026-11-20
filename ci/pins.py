@@ -9,6 +9,8 @@ Fails when:
 - ``default-set.yaml``'s ``packs`` is not a list of pack names, lists a pack
   more than once, or names different packs than the pins;
 - a pin names a pack or version the registry does not hold;
+- a pinned version's registry dependencies are not satisfied by the other pins
+  (a dependency on an unpinned pack, or without a version, counts as satisfied);
 - the registry already lists this ``empire-default`` version with different
   dependencies.
 
@@ -16,6 +18,7 @@ Only the standard library and PyYAML are used.
 """
 
 import argparse
+import operator
 import re
 import sys
 from collections import Counter
@@ -25,6 +28,35 @@ import yaml
 
 EXACT_PIN = re.compile(r"==(\d+\.\d+\.\d+)")
 FORBIDDEN_KEYS = ("main", "modules_dir", "module_source_dir", "python_deps")
+# Same specifier subset as empire-pack-ci's ci/selection.py (duplicated on purpose:
+# this repo does not import empire-pack-ci).
+_CLAUSE = re.compile(r"(>=|<=|==|!=|>|<)\s*(\d+(?:\.\d+){0,2})")
+_OPS = {
+    ">=": operator.ge,
+    ">": operator.gt,
+    "<=": operator.le,
+    "<": operator.lt,
+    "==": operator.eq,
+    "!=": operator.ne,
+}
+
+
+def _key(version: str) -> tuple[int, int, int]:
+    parts = [int(p) for p in version.split(".")]
+    major, minor, patch = parts + [0] * (3 - len(parts))
+    return major, minor, patch
+
+
+def _satisfies(version: str, spec: str) -> bool:
+    """``version`` meets ``spec``; any unsupported form raises ``ValueError``."""
+    key = _key(version)
+    for clause in (c.strip() for c in spec.split(",")):
+        match = _CLAUSE.fullmatch(clause)
+        if not match:
+            raise ValueError(f"unsupported version specifier {spec!r}")
+        if not _OPS[match.group(1)](key, _key(match.group(2))):
+            return False
+    return True
 
 
 def _load(path: Path):
@@ -90,6 +122,28 @@ def check(repo: Path, registry_path: Path) -> list[str]:
             problems.append(f"{name}: not in the registry")
         elif version not in held[name]:
             problems.append(f"{name} {version}: not in the registry")
+    for name, version in sorted(pins.items()):
+        entry = held.get(name, {}).get(version) or {}
+        for dep in entry.get("dependencies") or []:
+            if not isinstance(dep, dict):
+                continue
+            dep_name, spec = dep.get("name"), str(dep.get("version") or "")
+            if (
+                not isinstance(dep_name, str)
+                or dep_name not in pins
+                or not spec.strip()
+            ):
+                continue
+            try:
+                met = _satisfies(pins[dep_name], spec)
+            except ValueError as e:
+                problems.append(f"{name} {version}: {e}")
+                continue
+            if not met:
+                problems.append(
+                    f"{name} {version} needs {dep_name} {spec}, "
+                    "which the pins don't satisfy"
+                )
     own = held.get("empire-default", {}).get(str(config.get("version")))
     if own is not None:
         listed = {

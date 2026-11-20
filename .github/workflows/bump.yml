@@ -1,0 +1,213 @@
+name: Bump
+# Bot bumps for empire-default. `routine` applies the in-major pin updates and
+# pushes straight to main; `majors` opens one PR per newer major (never merged
+# by a bot). Pushes use the App token (not GITHUB_TOKEN) so that release.yml's
+# push trigger fires on the bump commit. Dispatched by the registry reconcile,
+# and by empire-pack-ci's bundle.yml when a cut finds a release is needed.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: default-bump
+  cancel-in-progress: false
+env:
+  # empire-pack-ci main at the release-automation merge (empire-pack-ci#8).
+  EMPIRE_PACK_CI_SHA: 'e3842d1b694c0670dac2387a3b54da24e9ed6641'
+  REPO: BC-SECURITY/empire-default
+jobs:
+  routine:
+    name: Routine in-major bump
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require main and a pinned empire-pack-ci SHA
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] \
+            || { echo "::error::bump runs from main only"; exit 1; }
+          echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
+            || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
+      - name: Check out empire-default (main)
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: repo
+          persist-credentials: false
+      - name: Mint a read token (registry and empire-pack-ci)
+        id: read-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            Empire-Plugin-Registry-Sponsors
+            empire-pack-ci
+          permission-contents: read
+      - name: Check out the 8.x registry
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
+          ref: 8.x
+          token: ${{ steps.read-token.outputs.token }}
+          path: registry
+          persist-credentials: false
+      - name: Check out empire-pack-ci at the pinned SHA
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/empire-pack-ci
+          ref: ${{ env.EMPIRE_PACK_CI_SHA }}
+          token: ${{ steps.read-token.outputs.token }}
+          path: ci
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Install PyYAML
+        run: python -m pip install pyyaml
+      - name: Routine bump
+        id: bump
+        run: |
+          out=$(python ci/ci/default_bump.py routine --repo repo --registry registry/registry.yaml)
+          echo "$out"
+          case "$out" in
+            version=*) echo "$out" >> "$GITHUB_OUTPUT" ;;
+            unchanged) ;;
+            *) echo "::error::unexpected default_bump output"; exit 1 ;;
+          esac
+      - name: Check the bumped pins
+        if: ${{ steps.bump.outputs.version != '' }}
+        run: python repo/ci/pins.py --repo repo --registry registry/registry.yaml
+      - name: Mint a write token (this repo)
+        id: write-token
+        if: ${{ steps.bump.outputs.version != '' }}
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: empire-default
+          permission-contents: write
+      - name: Commit and push the bump to main
+        if: ${{ steps.bump.outputs.version != '' }}
+        env:
+          TOKEN: ${{ steps.write-token.outputs.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          # Command-scoped auth: no token persists in the clone's config.
+          b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$b64"
+          cd repo
+          git config user.name "empire-pack-ci"
+          git config user.email "noreply@bc-security.org"
+          git add pack/plugin.yaml CHANGELOG.md
+          git commit -m "empire-default $VERSION: bump pins"
+          git -c http.extraheader="AUTHORIZATION: basic $b64" push origin HEAD:main
+  majors:
+    name: Major-bump PRs
+    needs: routine
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require main and a pinned empire-pack-ci SHA
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] \
+            || { echo "::error::bump runs from main only"; exit 1; }
+          echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
+            || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
+      - name: Check out empire-default (main, after any routine bump)
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: repo
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Mint a read token (registry and empire-pack-ci)
+        id: read-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            Empire-Plugin-Registry-Sponsors
+            empire-pack-ci
+          permission-contents: read
+      - name: Check out the 8.x registry
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
+          ref: 8.x
+          token: ${{ steps.read-token.outputs.token }}
+          path: registry
+          persist-credentials: false
+      - name: Check out empire-pack-ci at the pinned SHA
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/empire-pack-ci
+          ref: ${{ env.EMPIRE_PACK_CI_SHA }}
+          token: ${{ steps.read-token.outputs.token }}
+          path: ci
+          persist-credentials: false
+      - name: Mint a write token (this repo)
+        id: write-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: empire-default
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Install PyYAML
+        run: python -m pip install pyyaml
+      - name: Open or refresh a PR per newer major
+        env:
+          GH_TOKEN: ${{ steps.write-token.outputs.token }}
+        run: |
+          # Existing bot/major-* PRs of any state: closed and merged ones are
+          # skipped by `majors` so a declined major is not reopened.
+          prs=$(gh pr list --repo "$REPO" --state all --limit 500 --json headRefName,state \
+            --jq 'map(select(.headRefName | startswith("bot/major-")))
+              | map({key: .headRefName, value: (.state | ascii_downcase)})
+              | from_entries')
+          majors=$(python ci/ci/default_bump.py majors --repo repo \
+            --registry registry/registry.yaml --prs "$prs")
+          echo "$majors"
+          # Count in an assignment so a jq failure stops the step; inside `[ ]`
+          # it would read as "no majors" and exit green.
+          count=$(jq -e 'if type == "array" then length else error("not a JSON array") end' <<<"$majors")
+          [ "$count" -gt 0 ] || { echo "No major bumps."; exit 0; }
+          entries=$(jq -r '.[] | [.pack, .major, .branch] | @tsv' <<<"$majors")
+          gh label create major-bump --repo "$REPO" --force \
+            --color B60205 --description "Major pack bump; needs a human to review and merge"
+          b64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$b64"
+          cd repo
+          git config user.name "empire-pack-ci"
+          git config user.email "noreply@bc-security.org"
+          while IFS=$'\t' read -r pack major branch; do
+            git checkout -B "$branch" origin/main
+            out=$(python ../ci/ci/default_bump.py apply-major --repo . \
+              --registry ../registry/registry.yaml --pack "$pack" --major "$major")
+            case "$out" in
+              version=*) version=${out#version=} ;;
+              *) echo "::error::unexpected apply-major output for $pack $major"; exit 1 ;;
+            esac
+            title="empire-default $version: $pack major $major"
+            git add pack/plugin.yaml CHANGELOG.md
+            git commit -m "$title"
+            git -c http.extraheader="AUTHORIZATION: basic $b64" push --force origin "$branch"
+            body="Bump $pack to its newest $major.x release. Major bumps are never applied by a bot: review the module changes, then merge."
+            open=$(gh pr list --repo "$REPO" --head "$branch" --state open --json number --jq '.[0].number // empty')
+            if [ -n "$open" ]; then
+              gh pr edit "$open" --repo "$REPO" --title "$title" --body "$body" --add-label major-bump
+            else
+              gh pr create --repo "$REPO" --base main --head "$branch" \
+                --title "$title" --body "$body" --label major-bump
+            fi
+          done <<<"$entries"

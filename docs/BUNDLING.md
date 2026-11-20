@@ -27,14 +27,17 @@ before a release.
 
 ## Changing the pins
 
-Change the pins and `default-set.yaml` together, raise `version` in
-`pack/plugin.yaml`, add a `## [X.Y.Z]` section to `CHANGELOG.md` and tag `vX.Y.Z`.
-The registry PR is opened by hand and nothing is merged automatically. Then
-re-cut the bundle (see `empire-pack-ci`'s `docs/RELEASING.md`).
+Routine in-major pin updates are pushed to `main` by `bump.yml`, and newer
+majors arrive as `bot/major-*` PRs for a human to merge. To change the pins by
+hand, change them and `default-set.yaml` together, raise `version` in
+`pack/plugin.yaml`, add a `## [X.Y.Z]` section to `CHANGELOG.md` and merge to
+`main`. Either way `release.yml` tags `vX.Y.Z`, uploads the archive and opens the
+registry PR, the registry gate merges it, and the registry reconcile dispatches
+the bundle cut (see `empire-pack-ci`'s `docs/RELEASING.md`).
 
 ## BOF packs
 
 BOF packs are pinned like any other pack. They depend on `csharp-core` for the
 RunCOFF loader, so a BOF pack in the default set needs a `csharp-core` pin that
-meets the version its `plugin.yaml` requires. `pins.py` does not check a pin's
-own dependencies.
+meets the version its `plugin.yaml` requires. `pins.py` refuses pins whose
+registry dependencies the other pins don't satisfy.
