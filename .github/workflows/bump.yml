@@ -181,7 +181,11 @@ jobs:
           majors=$(python ci/ci/default_bump.py majors --repo repo \
             --registry registry/registry.yaml --prs "$prs")
           echo "$majors"
-          [ "$(jq length <<<"$majors")" -gt 0 ] || { echo "No major bumps."; exit 0; }
+          # Count in an assignment so a jq failure stops the step; inside `[ ]`
+          # it would read as "no majors" and exit green.
+          count=$(jq -e 'if type == "array" then length else error("not a JSON array") end' <<<"$majors")
+          [ "$count" -gt 0 ] || { echo "No major bumps."; exit 0; }
+          entries=$(jq -c '.[]' <<<"$majors")
           gh label create major-bump --repo "$REPO" --force \
             --color B60205 --description "Major pack bump; needs a human to review and merge"
           b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
@@ -196,7 +200,10 @@ jobs:
             git checkout -B "$branch" origin/main
             out=$(python ../ci/ci/default_bump.py apply-major --repo . \
               --registry ../registry/registry.yaml --pack "$pack" --major "$major")
-            version=${out#version=}
+            case "$out" in
+              version=*) version=${out#version=} ;;
+              *) echo "::error::unexpected apply-major output for $pack $major"; exit 1 ;;
+            esac
             git add pack/plugin.yaml CHANGELOG.md
             git commit -m "empire-default $version: $pack major $major"
             git -c http.extraheader="AUTHORIZATION: basic $b64" push --force origin "$branch"
@@ -209,4 +216,4 @@ jobs:
               gh pr create --repo "$REPO" --base main --head "$branch" \
                 --title "$title" --body "$body" --label major-bump
             fi
-          done < <(jq -c '.[]' <<<"$majors")
+          done <<<"$entries"

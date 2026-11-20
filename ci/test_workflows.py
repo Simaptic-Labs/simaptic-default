@@ -1,4 +1,4 @@
-"""Run release.yml's shell steps against local git repos and a fake ``gh``.
+"""Run release.yml's and bump.yml's shell steps against local git repos and a fake ``gh``.
 
 Each test extracts one step's ``run:`` block and executes it the way a hosted
 runner does (``bash -e``), with ``gh`` replaced by a stub that serves and
@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-WORKFLOW = Path(__file__).resolve().parent.parent / ".github/workflows/release.yml"
+WORKFLOWS = Path(__file__).resolve().parent.parent / ".github/workflows"
 REPO = "BC-SECURITY/empire-default"
 
 pytestmark = pytest.mark.skipif(
@@ -52,6 +52,8 @@ if args[0] == "api":
         emit(state.get("refs", []))
     else:
         sys.exit(f"fake gh: unexpected api path {path}")
+elif args[:2] == ["pr", "list"]:
+    emit(state.get("prs", []))
 elif args[:2] == ["release", "edit"]:
     tag = args[2]
     if "--draft=false" in args and state.get("publish_works", True):
@@ -80,15 +82,22 @@ json.dump(state, open(state_path, "w"))
 """
 
 
-def _step(name: str) -> str:
-    workflow = yaml.safe_load(WORKFLOW.read_text())
-    for step in workflow["jobs"]["package"]["steps"]:
+def _step(name: str, workflow: str, job: str) -> str:
+    jobs = yaml.safe_load((WORKFLOWS / workflow).read_text())["jobs"]
+    for step in jobs[job]["steps"]:
         if step.get("name") == name:
             return step["run"]
-    raise AssertionError(f"no step {name!r} in release.yml")
+    raise AssertionError(f"no step {name!r} in {workflow} job {job}")
 
 
-def _run(tmp_path: Path, step: str, env: dict, state: dict):
+def _run(
+    tmp_path: Path,
+    step: str,
+    env: dict,
+    state: dict,
+    workflow: str = "release.yml",
+    job: str = "package",
+):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     gh = bin_dir / "gh"
@@ -99,7 +108,7 @@ def _run(tmp_path: Path, step: str, env: dict, state: dict):
         python.symlink_to(sys.executable)
     (tmp_path / "state.json").write_text(json.dumps(state))
     script = tmp_path / "step.sh"
-    script.write_text(_step(step))
+    script.write_text(_step(step, workflow, job))
     output = tmp_path / "github_output"
     output.write_text("")
     full_env = {
@@ -319,3 +328,35 @@ def test_release_relisting_failure_is_reported_as_such(tmp_path):
     assert "not found on the release" not in log
     assert out == {}
 
+
+# --- bump.yml: Open or refresh a PR per newer major ---------------------------
+
+
+def _majors(tmp_path: Path, output: str):
+    (tmp_path / "repo").mkdir()
+    script = tmp_path / "ci/ci/default_bump.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(f"print({output!r})\n")
+    return _run(
+        tmp_path,
+        "Open or refresh a PR per newer major",
+        {},
+        {"releases": [], "prs": []},
+        workflow="bump.yml",
+        job="majors",
+    )
+
+
+def test_majors_with_no_majors_exits_green(tmp_path):
+    proc, _, _, calls = _majors(tmp_path, "[]")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "No major bumps." in proc.stdout
+    assert [c[:2] for c in calls] == [["pr", "list"]]
+
+
+@pytest.mark.parametrize("output", ["not json", '{"pack": "x"}'])
+def test_majors_output_that_is_not_a_list_fails(tmp_path, output):
+    proc, _, _, calls = _majors(tmp_path, output)
+    assert proc.returncode != 0
+    assert "No major bumps." not in proc.stdout
+    assert [c[:2] for c in calls] == [["pr", "list"]]  # no label, push or PR

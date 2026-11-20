@@ -156,8 +156,11 @@ jobs:
         run: |
           python ci/ci/package.py repo --tag "v$VERSION" --out dist
           archive=$(ls dist/*.tar.gz)
+          sha256=$(cut -d' ' -f1 "$archive.sha256")
+          [[ "$sha256" =~ ^[0-9a-f]{64}$ ]] \
+            || { echo "::error::$archive.sha256 holds no sha256"; exit 1; }
           echo "archive=$(basename "$archive")" >> "$GITHUB_OUTPUT"
-          echo "sha256=$(cut -d' ' -f1 "$archive.sha256")" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Create the release or verify its assets
         id: release
