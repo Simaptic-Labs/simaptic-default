@@ -4,6 +4,12 @@ All notable changes to `empire-default-sponsors` are documented here, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. The version
 rises with every change to the set of pinned packs.
 
+## [1.5.1]
+
+### Changed
+
+- `powershell-management` `==1.0.0` to `==1.0.1`.
+
 ## [1.5.0]
 
 ### Changed
