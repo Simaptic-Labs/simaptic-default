@@ -4,6 +4,12 @@ All notable changes to `empire-default-sponsors` are documented here, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. The version
 rises with every change to the set of pinned packs.
 
+## [1.7.2]
+
+### Changed
+
+- `csharp-core` `==1.2.0` to `==1.2.1`.
+
 ## [1.7.1]
 
 ### Changed
