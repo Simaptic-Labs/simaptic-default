@@ -1,4 +1,4 @@
-"""Pin check for ``empire-default`` (spec R5): ``pins.py --registry <registry.yaml>
+"""Pin check for ``simaptic-default`` (spec R5): ``pins.py --registry <registry.yaml>
 [--repo <repo dir>]``.
 
 Fails when:
@@ -11,7 +11,7 @@ Fails when:
 - a pin names a pack or version the registry does not hold;
 - a pinned version's registry dependencies are not satisfied by the other pins
   (a dependency on an unpinned pack, or without a version, counts as satisfied);
-- the registry already lists this ``empire-default`` version with different
+- the registry already lists this ``simaptic-default`` version with different
   dependencies.
 
 Only the standard library and PyYAML are used.
@@ -28,8 +28,8 @@ import yaml
 
 EXACT_PIN = re.compile(r"==(\d+\.\d+\.\d+)")
 FORBIDDEN_KEYS = ("main", "modules_dir", "module_source_dir", "python_deps")
-# Same specifier subset as empire-pack-ci's ci/selection.py (duplicated on purpose:
-# this repo does not import empire-pack-ci).
+# Same specifier subset as simaptic-pack-ci's ci/selection.py (duplicated on purpose:
+# this repo does not import simaptic-pack-ci).
 _CLAUSE = re.compile(r"(>=|<=|==|!=|>|<)\s*(\d+(?:\.\d+){0,2})")
 _OPS = {
     ">=": operator.ge,
@@ -71,8 +71,8 @@ def check(repo: Path, registry_path: Path) -> list[str]:
     default_set = _load(repo / "default-set.yaml")
     registry = _load(registry_path)
     problems = []
-    if not isinstance(config, dict) or config.get("name") != "empire-default":
-        return ["pack/plugin.yaml must be the empire-default plugin"]
+    if not isinstance(config, dict) or config.get("name") != "simaptic-default":
+        return ["pack/plugin.yaml must be the simaptic-default plugin"]
     for key in FORBIDDEN_KEYS:
         if key in config:
             problems.append(f"pack/plugin.yaml must not set {key}")
@@ -144,7 +144,7 @@ def check(repo: Path, registry_path: Path) -> list[str]:
                     f"{name} {version} needs {dep_name} {spec}, "
                     "which the pins don't satisfy"
                 )
-    own = held.get("empire-default", {}).get(str(config.get("version")))
+    own = held.get("simaptic-default", {}).get(str(config.get("version")))
     if own is not None:
         listed = {
             d.get("name"): d.get("version")
@@ -154,7 +154,7 @@ def check(repo: Path, registry_path: Path) -> list[str]:
         wanted_deps = {n: f"=={v}" for n, v in pins.items()}
         if listed != wanted_deps:
             problems.append(
-                f"the registry's empire-default {config.get('version')} lists "
+                f"the registry's simaptic-default {config.get('version')} lists "
                 "different dependencies than pack/plugin.yaml"
             )
     return problems

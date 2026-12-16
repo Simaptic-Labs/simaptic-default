@@ -1,11 +1,11 @@
-name: empire-default
+name: simaptic-default
 version: 1.7.3
-description: 'The `empire-default` metapackage: the default core of module packs
+description: 'The `simaptic-default` metapackage: the default core of module packs
   that ship in Empire''s module bundle.'
 authors:
   - name: BC Security
-    handle: BC-SECURITY
-    link: https://github.com/BC-SECURITY
+    handle: Simaptic-Labs
+    link: https://github.com/Simaptic-Labs
 plugin_api: 1
 dependencies:
   - name: powershell-situational-awareness

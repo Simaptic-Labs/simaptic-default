@@ -1,15 +1,15 @@
-# empire-default-sponsors
+# simaptic-default-sponsors
 
-The `empire-default` metapackage: exact pins of a **lean core** of module packs
+The `simaptic-default` metapackage: exact pins of a **lean core** of module packs
 installed by default. It carries no modules of its own; every other pack is
 opt-in from the marketplace.
 
 - `pack/plugin.yaml` has `dependencies` only; each is `{name, version: "==X.Y.Z"}`.
-- `default-set.yaml` lists the packs `empire-default` pins — the lean core
+- `default-set.yaml` lists the packs `simaptic-default` pins — the lean core
   across PowerShell, Python, C# and BOF.
 - `ci/pins.py` checks the pins against `default-set.yaml` and the registry.
 
-Empire installs `empire-default` from the offline module bundle at setup or first
+Empire installs `simaptic-default` from the offline module bundle at setup or first
 boot, and its dependencies come with it. This repository is not cloned by
 operators. See [docs/BUNDLING.md](docs/BUNDLING.md).
 

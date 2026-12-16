@@ -9,7 +9,7 @@ jobs:
   pins:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out empire-default
+      - name: Check out simaptic-default
         uses: actions/checkout@v7
         with:
           path: repo
@@ -29,13 +29,13 @@ jobs:
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
-          repositories: Empire-Plugin-Registry-Sponsors
+          owner: Simaptic-Labs
+          repositories: simaptic-plugin-registry
           permission-contents: read
       - name: Check out the 8.x registry
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
+          repository: Simaptic-Labs/simaptic-plugin-registry
           ref: 8.x
           token: ${{ steps.app-token.outputs.token }}
           path: registry

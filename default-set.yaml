@@ -1,4 +1,4 @@
-# The packs empire-default pins (the default core). ci/pins.py checks
+# The packs simaptic-default pins (the default core). ci/pins.py checks
 # pack/plugin.yaml against it. Everything else is opt-in from the marketplace.
 # The three C# packs (Spec #2 Phase 3) carry every C# module core used to
 # ship, so all three are in the default set. Of the four BOF packs released

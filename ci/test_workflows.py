@@ -18,7 +18,7 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github/workflows"
-REPO = "BC-SECURITY/empire-default"
+REPO = "Simaptic-Labs/simaptic-default"
 
 pytestmark = pytest.mark.skipif(
     not (shutil.which("bash") and shutil.which("git") and shutil.which("jq")),
@@ -159,7 +159,7 @@ def _git(cwd: Path, *args: str) -> str:
 def _plugin(version: str, pin: str) -> str:
     return yaml.safe_dump(
         {
-            "name": "empire-default",
+            "name": "simaptic-default",
             "version": version,
             "dependencies": [{"name": "csharp-core", "version": f"=={pin}"}],
         }
@@ -325,7 +325,7 @@ def test_release_relisting_failure_is_reported_as_such(tmp_path):
     )
     assert proc.returncode != 0
     log = proc.stdout + proc.stderr
-    assert "GET repos/BC-SECURITY/empire-default/releases failed" in log
+    assert "GET repos/Simaptic-Labs/simaptic-default/releases failed" in log
     assert "not found on the release" not in log
     assert out == {}
 

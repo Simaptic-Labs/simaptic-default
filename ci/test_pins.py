@@ -15,7 +15,7 @@ def _setup(tmp_path, pinned, registry_packs):
     (repo / "pack/plugin.yaml").write_text(
         yaml.safe_dump(
             {
-                "name": "empire-default",
+                "name": "simaptic-default",
                 "version": "1.4.0",
                 "dependencies": [
                     {"name": n, "version": f"=={v}"} for n, v in pinned.items()

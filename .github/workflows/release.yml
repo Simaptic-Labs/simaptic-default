@@ -1,9 +1,9 @@
 name: Release
-# Idempotent release of empire-default: tag, GitHub release asset, registry PR.
+# Idempotent release of simaptic-default: tag, GitHub release asset, registry PR.
 # Each step skips when already done, so a re-run after a partial failure
 # resumes where it stopped (the archive is rebuilt, and package.py is
 # reproducible, so its digest matches an uploaded asset). The registry gate
-# doesn't run the release-origin check for empire-default. Tokens are minted by
+# doesn't run the release-origin check for simaptic-default. Tokens are minted by
 # the GitHub App (never GITHUB_TOKEN cross-repo) so the tag push and registry
 # PR trigger downstream workflows and the gate recognises the PR as the App's.
 on:
@@ -17,10 +17,10 @@ concurrency:
   group: default-release
   cancel-in-progress: false
 env:
-  # empire-pack-ci main at the release-automation merge (empire-pack-ci#8).
+  # simaptic-pack-ci main at the release-automation merge (simaptic-pack-ci#8).
   EMPIRE_PACK_CI_SHA: 'e3842d1b694c0670dac2387a3b54da24e9ed6641'
-  REPO: BC-SECURITY/empire-default
-  REGISTRY_REPO: BC-SECURITY/Empire-Plugin-Registry-Sponsors
+  REPO: Simaptic-Labs/simaptic-default
+  REGISTRY_REPO: Simaptic-Labs/simaptic-plugin-registry
 jobs:
   package:
     name: Tag, package and upload
@@ -31,28 +31,28 @@ jobs:
       version: ${{ steps.tag.outputs.version }}
       commit: ${{ steps.tag.outputs.commit }}
     steps:
-      - name: Require main and a pinned empire-pack-ci SHA
+      - name: Require main and a pinned simaptic-pack-ci SHA
         run: |
           [ "$GITHUB_REF" = refs/heads/main ] \
             || { echo "::error::release runs from main only"; exit 1; }
           echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
             || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
-      - name: Check out empire-default
+      - name: Check out simaptic-default
         uses: actions/checkout@v7
         with:
           path: repo
           persist-credentials: false
           fetch-depth: 0
-      - name: Mint a read token (registry and empire-pack-ci)
+      - name: Mint a read token (registry and simaptic-pack-ci)
         id: read-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
+          owner: Simaptic-Labs
           repositories: |
-            Empire-Plugin-Registry-Sponsors
-            empire-pack-ci
+            simaptic-plugin-registry
+            simaptic-pack-ci
           permission-contents: read
       - name: Check out the 8.x registry
         uses: actions/checkout@v7
@@ -62,10 +62,10 @@ jobs:
           token: ${{ steps.read-token.outputs.token }}
           path: registry
           persist-credentials: false
-      - name: Check out empire-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/empire-pack-ci
+          repository: Simaptic-Labs/simaptic-pack-ci
           ref: ${{ env.EMPIRE_PACK_CI_SHA }}
           token: ${{ steps.read-token.outputs.token }}
           path: ci
@@ -84,8 +84,8 @@ jobs:
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
-          repositories: empire-default
+          owner: Simaptic-Labs
+          repositories: simaptic-default
           permission-contents: write
       - name: Tag the release commit
         id: tag
@@ -229,29 +229,29 @@ jobs:
     needs: package
     runs-on: ubuntu-latest
     steps:
-      - name: Require a pinned empire-pack-ci SHA
+      - name: Require a pinned simaptic-pack-ci SHA
         run: |
           echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
             || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
-      - name: Check out empire-default at the released commit
+      - name: Check out simaptic-default at the released commit
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.package.outputs.commit }}
           path: pack-repo
           persist-credentials: false
-      - name: Mint a read token (empire-pack-ci)
+      - name: Mint a read token (simaptic-pack-ci)
         id: ci-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
-          repositories: empire-pack-ci
+          owner: Simaptic-Labs
+          repositories: simaptic-pack-ci
           permission-contents: read
-      - name: Check out empire-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/empire-pack-ci
+          repository: Simaptic-Labs/simaptic-pack-ci
           ref: ${{ env.EMPIRE_PACK_CI_SHA }}
           token: ${{ steps.ci-token.outputs.token }}
           path: ci
@@ -262,8 +262,8 @@ jobs:
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
-          repositories: Empire-Plugin-Registry-Sponsors
+          owner: Simaptic-Labs
+          repositories: simaptic-plugin-registry
           permission-contents: write
           permission-pull-requests: write
       - name: Check out the registry (8.x)
@@ -287,7 +287,7 @@ jobs:
           SHA256: ${{ needs.package.outputs.sha256 }}
           VERSION: ${{ needs.package.outputs.version }}
         run: |
-          name=empire-default
+          name=simaptic-default
           branch="pack/$name-$VERSION"
           listed=$(python -c '
           import os, sys, yaml
@@ -313,7 +313,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$b64"
           cd registry
-          git config user.name "empire-pack-ci"
+          git config user.name "simaptic-pack-ci"
           git config user.email "noreply@bc-security.org"
           git checkout -b "$branch"
           git commit -am "$name $VERSION"

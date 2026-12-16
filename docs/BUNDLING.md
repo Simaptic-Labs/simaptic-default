@@ -2,16 +2,16 @@
 
 ## How the default install works
 
-`empire-default` is a metapackage: `pack/plugin.yaml` lists the default packs as
+`simaptic-default` is a metapackage: `pack/plugin.yaml` lists the default packs as
 dependencies, each pinned `==X.Y.Z`, and has no `main` or `modules_dir`. Installing
 it installs those exact versions.
 
-The offline module bundle is cut by `bundle/cut.py` in `empire-pack-ci`. It selects
+The offline module bundle is cut by `bundle/cut.py` in `simaptic-pack-ci`. It selects
 the newest version of each pack in `default-set.yaml`, requires that the newest
-`empire-default` registry entry pins exactly that selection, and snapshots those
+`simaptic-default` registry entry pins exactly that selection, and snapshots those
 packs with a trimmed `registry.yaml` into one archive. The archive is published
-as a release of `BC-SECURITY/empire-module-bundle-sponsors`, which Empire fetches
-with a scoped token. At setup or first boot Empire installs `empire-default` from
+as a release of `Simaptic-Labs/simaptic-module-bundle-sponsors`, which Empire fetches
+with a scoped token. At setup or first boot Empire installs `simaptic-default` from
 the bundle, so the default packs install without reaching each pack's release.
 Pins have no `registry:` key, so they resolve in the bundled registry and in the
 `8.x` registry alike.
@@ -33,7 +33,7 @@ hand, change them and `default-set.yaml` together, raise `version` in
 `pack/plugin.yaml`, add a `## [X.Y.Z]` section to `CHANGELOG.md` and merge to
 `main`. Either way `release.yml` tags `vX.Y.Z`, uploads the archive and opens the
 registry PR, the registry gate merges it, and the registry reconcile dispatches
-the bundle cut (see `empire-pack-ci`'s `docs/RELEASING.md`).
+the bundle cut (see `simaptic-pack-ci`'s `docs/RELEASING.md`).
 
 ## BOF packs
 
