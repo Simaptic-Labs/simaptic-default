@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 env:
   # simaptic-pack-ci main at the release-automation merge (simaptic-pack-ci#8).
-  EMPIRE_PACK_CI_SHA: 'e3842d1b694c0670dac2387a3b54da24e9ed6641'
+  EMPIRE_PACK_CI_SHA: 76e0d7f701ccf9cf757589c0d7e65dc55e2dc722
   REPO: Simaptic-Labs/simaptic-default
 jobs:
   routine:
