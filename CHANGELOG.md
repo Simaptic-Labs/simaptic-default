@@ -4,6 +4,12 @@ All notable changes to `simaptic-default-sponsors` are documented here, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. The version
 rises with every change to the set of pinned packs.
 
+## [1.8.0]
+
+### Changed
+
+- `powershell-situational-awareness` `==1.0.1` to `==1.0.2`.
+
 ## [1.7.3]
 
 ### Changed
