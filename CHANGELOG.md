@@ -4,6 +4,20 @@ All notable changes to `simaptic-default-sponsors` are documented here, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. The version
 rises with every change to the set of pinned packs.
 
+## [1.9.0]
+
+### Changed
+
+- Bump 7 packs to versions that renamed `from empire` imports to
+  `from simaptic`, fixing `ModuleNotFoundError` on Simaptic CE:
+  - `powershell-situational-awareness` `==1.0.2` → `==1.0.3`
+  - `powershell-credentials` `==1.1.1` → `==1.1.2`
+  - `powershell-management` `==1.0.2` → `==1.0.3`
+  - `python-situational-awareness` `==1.0.1` → `==1.0.2`
+  - `python-management` `==1.0.0` → `==1.0.1`
+  - `bof-trustedsec-sa` `==1.1.0` → `==1.1.1`
+  - `csharp-core` `==1.2.1` → `==1.2.2`
+
 ## [1.8.0]
 
 ### Changed
