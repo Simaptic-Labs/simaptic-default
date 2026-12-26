@@ -16,7 +16,11 @@ Simaptic's default module bundle. It carries no modules of its own.
   pin updates, the version bump and the `CHANGELOG.md` section, and opens a
   `bot/major-<pack>-<N>` PR for each newer major. A human merges or closes each.
   A closed routine PR comes back on the next run; a closed major does not. When one
-  merges, the workflow rebuilds the others on the new version. A push to `main`
+  merges, the workflow rebuilds the others on the new version, and closes the routine
+  PR if nothing is left to bump. Close a major PR yourself once a newer major
+  replaces it. Until the routine PR merges, the reconcile starts no release retry,
+  bundle or core pin, so take a bad pack version out of the registry instead of
+  holding the PR. A push to `main`
   that changes `pack/plugin.yaml` runs `release.yml`: it checks the pins, tags
   `vX.Y.Z`, uploads the archive and opens the registry PR, which the registry
   gate merges once a maintainer approves it.

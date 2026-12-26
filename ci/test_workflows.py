@@ -66,7 +66,7 @@ elif args[:2] == ["pr", "list"]:
         pr for pr in state.get("prs", [])
         if head in (None, pr["headRefName"]) and want in ("all", pr["state"].lower())
     ])
-elif args[:2] in (["pr", "create"], ["pr", "edit"], ["label", "create"]):
+elif args[:2] in (["pr", "create"], ["pr", "edit"], ["pr", "close"], ["label", "create"]):
     pass
 elif args[:2] == ["release", "edit"]:
     tag = args[2]
@@ -354,17 +354,22 @@ def test_simaptic_pack_ci_is_used_at_v1(name):
     assert refs and set(refs) == {"v1"}
 
 
-# --- bump.yml: Open or refresh the routine bump PR ----------------------------
+# --- bump.yml: Open, refresh or close the routine bump PR ----------------------
 
 ROUTINE = "bot/routine-bump"
 
 
-def _pr(number: int, head: str, state: str) -> dict:
-    return {"number": number, "headRefName": head, "state": state}
+def _pr(number: int, head: str, state: str, fork: bool = False) -> dict:
+    return {
+        "number": number,
+        "headRefName": head,
+        "state": state,
+        "isCrossRepository": fork,
+    }
 
 
-def _routine(tmp_path: Path, version: str, prs: list):
-    """Run the step as the job does: a fresh clone of main with the bump applied."""
+def _fresh_main(tmp_path: Path, day: int) -> tuple[Path, Path, dict]:
+    """A new clone of main, as each run gets, and the clock of that run."""
     origin, repo = tmp_path / "origin.git", tmp_path / "repo"
     if not origin.exists():
         _tag_setup(tmp_path, "1.0.0", None)
@@ -374,13 +379,21 @@ def _routine(tmp_path: Path, version: str, prs: list):
         _git(repo, "push", "-q", "origin", "main")
     shutil.rmtree(repo)
     _git(tmp_path, "clone", "-q", "-b", "main", str(origin), str(repo))
-    (repo / "pack/plugin.yaml").write_text(_plugin(version, version))
-    (repo / "CHANGELOG.md").write_text(f"# Changelog\n\n## [{version}]\n")
     (tmp_path / "gh.log").unlink(missing_ok=True)
+    now = f"2030-01-{day:02}T00:00:00Z"
+    return origin, repo, {"GIT_AUTHOR_DATE": now, "GIT_COMMITTER_DATE": now}
+
+
+def _routine(tmp_path: Path, version: str, prs: list, day: int = 1):
+    """Run the step with the bump to ``version`` applied ("": nothing to bump)."""
+    origin, repo, clock = _fresh_main(tmp_path, day)
+    if version:
+        (repo / "pack/plugin.yaml").write_text(_plugin(version, version))
+        (repo / "CHANGELOG.md").write_text(f"# Changelog\n\n## [{version}]\n")
     proc, _, _, calls = _run(
         tmp_path,
-        "Open or refresh the routine bump PR",
-        {"VERSION": version},
+        "Open, refresh or close the routine bump PR",
+        {"VERSION": version, **clock},
         {"releases": [], "prs": prs},
         workflow="bump.yml",
         job="routine",
@@ -390,7 +403,9 @@ def _routine(tmp_path: Path, version: str, prs: list):
 
 
 def test_routine_bump_opens_a_pr_and_leaves_main_alone(tmp_path):
-    origin, calls = _routine(tmp_path, "1.0.1", [_pr(4, ROUTINE, "CLOSED")])
+    # Neither a declined PR nor a fork's branch of the same name is the open PR.
+    prs = [_pr(8, ROUTINE, "OPEN", fork=True), _pr(4, ROUTINE, "CLOSED")]
+    origin, calls = _routine(tmp_path, "1.0.1", prs)
     assert [c[:2] for c in calls] == [["pr", "create"]]
     (create,) = calls
     assert create[create.index("--base") + 1] == "main"
@@ -411,6 +426,26 @@ def test_second_routine_bump_replaces_the_branch_and_keeps_the_pr(tmp_path):
     assert "version: 1.0.2" in _git(origin, "show", f"{ROUTINE}:pack/plugin.yaml")
     # Rebuilt from main, not stacked on the previous bump.
     assert _git(origin, "rev-list", "--count", f"main..{ROUTINE}") == "1"
+
+
+def test_same_routine_bump_on_another_day_is_the_same_commit(tmp_path):
+    # A new commit would restart CI and dismiss an approval every day.
+    origin, _ = _routine(tmp_path, "1.0.1", [], day=1)
+    first = _git(origin, "rev-parse", ROUTINE)
+    _routine(tmp_path, "1.0.1", [_pr(5, ROUTINE, "OPEN")], day=2)
+    assert _git(origin, "rev-parse", ROUTINE) == first
+
+
+def test_routine_pr_is_closed_when_nothing_is_left_to_bump(tmp_path):
+    prs = [_pr(8, ROUTINE, "OPEN", fork=True), _pr(5, ROUTINE, "OPEN")]
+    origin, calls = _routine(tmp_path, "", prs)
+    assert [c[:3] for c in calls] == [["pr", "close", "5"]]
+    assert _git(origin, "branch", "--format=%(refname:short)") == "main"
+
+
+def test_nothing_to_bump_and_no_pr_does_nothing(tmp_path):
+    _, calls = _routine(tmp_path, "", [_pr(8, ROUTINE, "OPEN", fork=True)])
+    assert calls == []
 
 
 def test_bump_runs_when_a_version_lands_on_main():
@@ -453,34 +488,54 @@ def test_majors_output_that_is_not_a_list_fails(tmp_path, output):
     assert [c[:2] for c in calls] == [["pr", "list"]]  # no label, push or PR
 
 
-def test_major_bump_opens_a_pr_and_leaves_main_alone(tmp_path):
-    _tag_setup(tmp_path, "1.0.0", None)
-    origin, repo = tmp_path / "origin.git", tmp_path / "repo"
-    (repo / "CHANGELOG.md").write_text("# Changelog\n")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-qm", "changelog")
-    _git(repo, "push", "-q", "origin", "main")
+# Like the real script, it skips a major whose PR was closed or merged.
+FAKE_MAJOR_BUMP = f"""\
+import json, pathlib, sys
+if sys.argv[1] == "majors":
+    prs = json.loads(sys.argv[sys.argv.index("--prs") + 1])
+    row = {{"pack": "a", "major": 2, "branch": "bot/major-a-2"}}
+    print(json.dumps([] if prs.get(row["branch"]) in ("closed", "merged") else [row]))
+else:
+    pathlib.Path("pack/plugin.yaml").write_text({_plugin("2.0.0", "2.0.0")!r})
+    print("version=2.0.0")
+"""
+
+
+def _major_a_2(tmp_path: Path, prs: list, day: int = 1):
+    origin, _, clock = _fresh_main(tmp_path, day)
     script = tmp_path / "ci/ci/default_bump.py"
-    script.parent.mkdir(parents=True)
-    script.write_text(
-        "import json, pathlib, sys\n"
-        "if sys.argv[1] == 'majors':\n"
-        "    row = {'pack': 'a', 'major': 2, 'branch': 'bot/major-a-2'}\n"
-        "    print(json.dumps([row]))\n"
-        "else:\n"
-        f"    pathlib.Path('pack/plugin.yaml').write_text({_plugin('2.0.0', '2.0.0')!r})\n"
-        "    print('version=2.0.0')\n"
-    )
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(FAKE_MAJOR_BUMP)
     proc, _, _, calls = _run(
         tmp_path,
         "Open or refresh a PR per newer major",
-        {},
-        {"releases": [], "prs": [_pr(5, ROUTINE, "OPEN")]},
+        clock,
+        {"releases": [], "prs": prs},
         workflow="bump.yml",
         job="majors",
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert ["pr", "create"] in [c[:2] for c in calls]
-    assert ["pr", "edit"] not in [c[:2] for c in calls]
+    return origin, [c for c in calls if c[1] != "list" and c[0] == "pr"]
+
+
+@pytest.mark.parametrize("fork_state", ["OPEN", "CLOSED"])
+def test_major_bump_opens_a_pr_and_leaves_main_alone(tmp_path, fork_state):
+    # A fork's branch of the same name neither declines the major nor is its PR.
+    prs = [_pr(8, "bot/major-a-2", fork_state, fork=True), _pr(5, ROUTINE, "OPEN")]
+    origin, calls = _major_a_2(tmp_path, prs)
+    assert [c[:2] for c in calls] == [["pr", "create"]]
     assert "version: 1.0.0" in _git(origin, "show", "main:pack/plugin.yaml")
     assert "version: 2.0.0" in _git(origin, "show", "bot/major-a-2:pack/plugin.yaml")
+
+
+def test_declined_major_stays_declined(tmp_path):
+    _, calls = _major_a_2(tmp_path, [_pr(6, "bot/major-a-2", "CLOSED")])
+    assert calls == []
+
+
+def test_same_major_bump_on_another_day_is_the_same_commit(tmp_path):
+    origin, _ = _major_a_2(tmp_path, [], day=1)
+    first = _git(origin, "rev-parse", "bot/major-a-2")
+    _, calls = _major_a_2(tmp_path, [_pr(6, "bot/major-a-2", "OPEN")], day=2)
+    assert [c[:3] for c in calls] == [["pr", "edit", "6"]]
+    assert _git(origin, "rev-parse", "bot/major-a-2") == first

@@ -5,7 +5,8 @@ name: Bump
 # (not GITHUB_TOKEN) so that CI runs on them. Dispatched by the registry reconcile,
 # and by simaptic-pack-ci's bundle.yml when a cut finds a release is needed.
 # Also runs when a version lands on main: every bump PR edits the version, so the
-# others then conflict, and this rebuilds them from main.
+# others then conflict. This rebuilds them from main, or closes the routine one if
+# main already has its pins.
 on:
   workflow_dispatch:
   push:
@@ -81,7 +82,6 @@ jobs:
         run: python repo/ci/pins.py --repo repo --registry registry/registry.yaml
       - name: Mint a write token (this repo)
         id: write-token
-        if: ${{ steps.bump.outputs.version != '' }}
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ secrets.CI_APP_ID }}
@@ -90,13 +90,21 @@ jobs:
           repositories: simaptic-default
           permission-contents: write
           permission-pull-requests: write
-      - name: Open or refresh the routine bump PR
-        if: ${{ steps.bump.outputs.version != '' }}
+      - name: Open, refresh or close the routine bump PR
         env:
           GH_TOKEN: ${{ steps.write-token.outputs.token }}
           VERSION: ${{ steps.bump.outputs.version }}
         run: |
           branch=bot/routine-bump
+          # A fork's branch can have the same name; its PR is not the bot's.
+          open=$(gh pr list --repo "$REPO" --head "$branch" --state open --limit 500 \
+            --json number,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
+          if [ -z "$VERSION" ]; then
+            [ -z "$open" ] || gh pr close "$open" --repo "$REPO" \
+              --comment "main already has the newest pins, so nothing is left to bump."
+            exit 0
+          fi
           title="simaptic-default $VERSION: bump pins"
           # Command-scoped auth: no token persists in the clone's config.
           b64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
@@ -104,13 +112,16 @@ jobs:
           cd repo
           git config user.name "simaptic-pack-ci"
           git config user.email "noreply@simaptic.ai"
+          # Date the commit like main's, so that the same bump is the same commit: a
+          # re-run then pushes nothing, and CI and any approval stand.
+          date=$(git log -1 --format=%cI)
+          export GIT_AUTHOR_DATE="$date" GIT_COMMITTER_DATE="$date"
           git checkout -B "$branch"
           git add pack/plugin.yaml CHANGELOG.md
           git commit -m "$title"
           # Force: the bot owns the branch, and every run rebuilds it from main.
           git -c http.extraheader="AUTHORIZATION: basic $b64" push --force origin "$branch"
-          body="Moves the pins to the newest releases within each pack's major. Merging this releases simaptic-default $VERSION. The branch is rebuilt when a newer release lands."
-          open=$(gh pr list --repo "$REPO" --head "$branch" --state open --json number --jq '.[0].number // empty')
+          body="Moves the pins to the newest releases within each pack's major. Merging this releases simaptic-default $VERSION. The bot rebuilds this branch from main, so commits added by hand are lost. The registry reconcile starts no release retry, bundle or core pin until this merges."
           if [ -n "$open" ]; then
             gh pr edit "$open" --repo "$REPO" --title "$title" --body "$body"
           else
@@ -180,8 +191,10 @@ jobs:
         run: |
           # Existing bot/major-* PRs of any state: closed and merged ones are
           # skipped by `majors` so a declined major is not reopened.
-          prs=$(gh pr list --repo "$REPO" --state all --limit 500 --json headRefName,state \
-            --jq 'map(select(.headRefName | startswith("bot/major-")))
+          # PRs from forks don't count: anyone can give a branch such a name.
+          prs=$(gh pr list --repo "$REPO" --state all --limit 500 \
+            --json headRefName,state,isCrossRepository \
+            --jq 'map(select((.isCrossRepository | not) and (.headRefName | startswith("bot/major-"))))
               | map({key: .headRefName, value: (.state | ascii_downcase)})
               | from_entries')
           majors=$(python ci/ci/default_bump.py majors --repo repo \
@@ -199,6 +212,9 @@ jobs:
           cd repo
           git config user.name "simaptic-pack-ci"
           git config user.email "noreply@simaptic.ai"
+          # Dated like main's commit, as in the routine job.
+          date=$(git log -1 --format=%cI origin/main)
+          export GIT_AUTHOR_DATE="$date" GIT_COMMITTER_DATE="$date"
           while IFS=$'\t' read -r pack major branch; do
             git checkout -B "$branch" origin/main
             out=$(python ../ci/ci/default_bump.py apply-major --repo . \
@@ -212,7 +228,9 @@ jobs:
             git commit -m "$title"
             git -c http.extraheader="AUTHORIZATION: basic $b64" push --force origin "$branch"
             body="Bump $pack to its newest $major.x release. Major bumps are never applied by a bot: review the module changes, then merge."
-            open=$(gh pr list --repo "$REPO" --head "$branch" --state open --json number --jq '.[0].number // empty')
+            open=$(gh pr list --repo "$REPO" --head "$branch" --state open --limit 500 \
+              --json number,isCrossRepository \
+              --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
             if [ -n "$open" ]; then
               gh pr edit "$open" --repo "$REPO" --title "$title" --body "$body" --add-label major-bump
             else
