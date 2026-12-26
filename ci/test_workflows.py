@@ -342,37 +342,67 @@ def test_release_relisting_failure_is_reported_as_such(tmp_path):
 # --- both workflows -----------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["bump.yml", "release.yml"])
-def test_simaptic_pack_ci_is_used_at_v1(name):
+PACK_CI, REGISTRY = "Simaptic-Labs/simaptic-pack-ci", "Simaptic-Labs/simaptic-plugin-registry"
+
+
+@pytest.mark.parametrize(
+    ("name", "repository", "ref"),
+    [
+        ("bump.yml", PACK_CI, "v1"),
+        ("release.yml", PACK_CI, "v1"),
+        ("bump.yml", REGISTRY, "1.x"),
+        ("ci.yml", REGISTRY, "1.x"),
+        ("release.yml", REGISTRY, "1.x"),
+    ],
+)
+def test_other_repositories_are_checked_out_at_one_ref(name, repository, ref):
     workflow = yaml.safe_load((WORKFLOWS / name).read_text())
+    names = {repository} | {
+        "${{ env.%s }}" % key
+        for key, value in workflow.get("env", {}).items()
+        if value == repository
+    }
     refs = [
-        step["with"]["ref"]
+        step["with"].get("ref")
         for job in workflow["jobs"].values()
         for step in job["steps"]
-        if step.get("with", {}).get("repository") == "Simaptic-Labs/simaptic-pack-ci"
+        if step.get("with", {}).get("repository") in names
     ]
-    assert refs and set(refs) == {"v1"}
+    assert refs and set(refs) == {ref}
+
+
+# --- release.yml: open the registry PR ------------------------------------------
+
+
+def test_a_release_opens_its_pr_on_the_1x_registry(tmp_path):
+    origin, registry = tmp_path / "registry.git", tmp_path / "registry"
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "1.x", str(registry)], check=True)
+    (registry / "registry.yaml").write_text("plugins: []\n")
+    _git(registry, "add", "-A")
+    _git(registry, "commit", "-qm", "registry")
+    _git(registry, "remote", "add", "origin", str(origin))
+    publish = tmp_path / "ci/ci/publish_entry.py"
+    publish.parent.mkdir(parents=True)
+    publish.write_text('open("registry/registry.yaml", "a").write("# entry\\n")\n')
+    proc, _, _, calls = _run(
+        tmp_path,
+        "Add the registry entry and open a PR on 1.x",
+        {"REGISTRY_REPO": REGISTRY, "VERSION": "1.0.0", "ASSET_URL": "u", "SHA256": "s"},
+        {},
+        job="publish",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert [call[:2] for call in calls] == [["pr", "list"], ["pr", "create"]]
+    for call in calls:
+        assert call[call.index("--repo") + 1] == REGISTRY
+        assert call[call.index("--base") + 1] == "1.x"
+    assert _git(origin, "branch", "--format=%(refname:short)") == "pack/simaptic-default-1.0.0"
 
 
 # --- bump.yml: Open, refresh or close the routine bump PR ----------------------
 
 ROUTINE = "bot/routine-bump"
-
-
-def test_every_workflow_uses_the_same_registry_branch():
-    # A release sent to another branch than the one the pins are read from is
-    # published where nothing looks for it.
-    refs, scripts = [], ""
-    for name in ("bump.yml", "ci.yml", "release.yml"):
-        for job in yaml.safe_load((WORKFLOWS / name).read_text())["jobs"].values():
-            for step in job["steps"]:
-                repo = step.get("with", {}).get("repository", "")
-                if repo == "${{ env.REGISTRY_REPO }}" or repo.endswith("/simaptic-plugin-registry"):
-                    refs.append((name, step["with"].get("ref")))
-                scripts += step.get("run", "")
-    assert refs == [("bump.yml", "1.x")] * 2 + [("ci.yml", "1.x")] + [("release.yml", "1.x")] * 2
-    assert scripts.count('--repo "$REGISTRY_REPO" --base ') == 2  # look for a PR, open one
-    assert scripts.count('--repo "$REGISTRY_REPO" --base 1.x ') == 2
 
 
 def _pr(number: int, head: str, state: str, fork: bool = False) -> dict:
