@@ -10,8 +10,8 @@ The offline module bundle is cut by `bundle/cut.py` in `simaptic-pack-ci`. It se
 the newest version of each pack in `default-set.yaml`, requires that the newest
 `simaptic-default` registry entry pins exactly that selection, and snapshots those
 packs with a trimmed `registry.yaml` into one archive. The archive is published
-as a release of `Simaptic-Labs/simaptic-module-bundle-sponsors`, which Empire fetches
-with a scoped token. At setup or first boot Empire installs `simaptic-default` from
+as a release of `Simaptic-Labs/simaptic-module-bundle`, which Simaptic fetches.
+At setup or first boot Simaptic installs `simaptic-default` from
 the bundle, so the default packs install without reaching each pack's release.
 Pins have no `registry:` key, so they resolve in the bundled registry and in the
 `8.x` registry alike.
@@ -27,12 +27,12 @@ before a release.
 
 ## Changing the pins
 
-Routine in-major pin updates are pushed to `main` by `bump.yml`, and newer
-majors arrive as `bot/major-*` PRs for a human to merge. To change the pins by
+`bump.yml` opens a PR for the routine in-major pin updates (`bot/routine-bump`) and
+one for each newer major (`bot/major-*`), for a human to merge. To change the pins by
 hand, change them and `default-set.yaml` together, raise `version` in
 `pack/plugin.yaml`, add a `## [X.Y.Z]` section to `CHANGELOG.md` and merge to
 `main`. Either way `release.yml` tags `vX.Y.Z`, uploads the archive and opens the
-registry PR, the registry gate merges it, and the registry reconcile dispatches
+registry PR, the registry gate merges it once a maintainer approves it, and the registry reconcile dispatches
 the bundle cut (see `simaptic-pack-ci`'s `docs/RELEASING.md`).
 
 ## BOF packs

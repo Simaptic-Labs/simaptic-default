@@ -1,4 +1,4 @@
-# simaptic-default-sponsors
+# simaptic-default
 
 The `simaptic-default` metapackage: exact pins of a **lean core** of module packs
 installed by default. It carries no modules of its own; every other pack is
@@ -9,7 +9,7 @@ opt-in from the marketplace.
   across PowerShell, Python, C# and BOF.
 - `ci/pins.py` checks the pins against `default-set.yaml` and the registry.
 
-Empire installs `simaptic-default` from the offline module bundle at setup or first
+Simaptic installs `simaptic-default` from the offline module bundle at setup or first
 boot, and its dependencies come with it. This repository is not cloned by
 operators. See [docs/BUNDLING.md](docs/BUNDLING.md).
 
