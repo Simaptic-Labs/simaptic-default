@@ -129,3 +129,57 @@ def test_malformed_specifier_is_a_problem(tmp_path, spec):
     assert pins.check(repo, registry) == [
         f"bof-trustedsec-sa 1.2.0: unsupported version specifier {spec!r}"
     ]
+
+
+def _set(path, value):
+    """A change to one document: ``path`` is ``file: key/key/...``."""
+    file, keys = path.split(": ")
+
+    def change(docs):
+        *parents, last = [int(k) if k.isdigit() else k for k in keys.split("/")]
+        node = docs[file]
+        for key in parents:
+            node = node[key]
+        node[last] = value
+
+    return change
+
+
+@pytest.mark.parametrize(
+    "change,problem",
+    [
+        (_set("plugin: dependencies/0/version", "==9.0.0"), "a 9.0.0: not in"),
+        (_set("registry: plugins/0/name", "other"), "a: not in the registry"),
+        (_set("plugin: dependencies/0/registry", "simaptic"), "a sets registry"),
+        (_set("plugin: dependencies/0/version", ">=1.0.0"), "is not {name, version:"),
+        (_set("plugin: dependencies/0/version", ""), "is not {name, version:"),
+        (_set("plugin: dependencies/1/name", "a"), "a is pinned twice"),
+        (_set("plugin: main", "plugin.py"), "must not set main"),
+        (_set("plugin: modules_dir", "modules"), "must not set modules_dir"),
+        (_set("plugin: name", "other"), "must be the simaptic-default plugin"),
+        (_set("set: packs", ["a", "b", "c"]), "not pinned: c"),
+        (_set("set: packs", ["a"]), "not in the set: b"),
+        (_set("set: packs", ["a", "b", "b"]), "lists b more than once"),
+        (_set("set: packs", "a"), "must be a list of pack names"),
+        (_set("plugin: version", "1.3.0"), "lists different dependencies"),
+    ],
+)
+def test_each_broken_rule_is_reported(tmp_path, change, problem):
+    # 1.3.0 of simaptic-default is already in the registry, with other pins.
+    old = [{"name": "a", "version": "==0.9.0"}]
+    repo, registry = _setup(
+        tmp_path,
+        {"a": "1.0.0", "b": "1.0.0"},
+        {"a": {"1.0.0": []}, "b": {"1.0.0": []}, "simaptic-default": {"1.3.0": old}},
+    )
+    assert pins.check(repo, registry) == []
+    files = {
+        "plugin": repo / "pack/plugin.yaml",
+        "set": repo / "default-set.yaml",
+        "registry": registry,
+    }
+    docs = {name: yaml.safe_load(path.read_text()) for name, path in files.items()}
+    change(docs)
+    for name, path in files.items():
+        path.write_text(yaml.safe_dump(docs[name]))
+    assert any(problem in p for p in pins.check(repo, registry))
