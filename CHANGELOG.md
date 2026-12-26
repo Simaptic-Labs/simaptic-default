@@ -4,6 +4,13 @@ All notable changes to `simaptic-default` are documented here, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. The version
 rises with every change to the set of pinned packs.
 
+## [1.10.0]
+
+### Changed
+
+- `csharp-core` `==1.2.2` to `==1.3.0`.
+- `csharp-ghostpack` `==1.0.1` to `==1.0.2`.
+
 ## [1.9.1]
 
 ### Changed
