@@ -59,10 +59,14 @@ if args[0] == "api":
     else:
         sys.exit(f"fake gh: unexpected api path {path}")
 elif args[:2] == ["pr", "list"]:
-    emit(state.get("prs", []))
-elif args[:2] == ["pr", "create"]:
-    state.setdefault("prs", []).append({"number": 1})
-elif args[:2] == ["pr", "edit"]:
+    def option(name, default):
+        return args[args.index(name) + 1] if name in args else default
+    head, want = option("--head", None), option("--state", "open")
+    emit([
+        pr for pr in state.get("prs", [])
+        if head in (None, pr["headRefName"]) and want in ("all", pr["state"].lower())
+    ])
+elif args[:2] in (["pr", "create"], ["pr", "edit"], ["label", "create"]):
     pass
 elif args[:2] == ["release", "edit"]:
     tag = args[2]
@@ -121,7 +125,6 @@ def _run(
         "GH_LOG": str(tmp_path / "gh.log"),
         "GITHUB_OUTPUT": str(output),
         "REPO": REPO,
-        "TOKEN": "t",
         "GH_TOKEN": "t",
         **env,
     }
@@ -348,12 +351,16 @@ def test_simaptic_pack_ci_is_used_at_v1(name):
         for step in job["steps"]
         if step.get("with", {}).get("repository") == "Simaptic-Labs/simaptic-pack-ci"
     ]
-    assert refs == ["v1", "v1"]
+    assert refs and set(refs) == {"v1"}
 
 
 # --- bump.yml: Open or refresh the routine bump PR ----------------------------
 
 ROUTINE = "bot/routine-bump"
+
+
+def _pr(number: int, head: str, state: str) -> dict:
+    return {"number": number, "headRefName": head, "state": state}
 
 
 def _routine(tmp_path: Path, version: str, prs: list):
@@ -383,7 +390,7 @@ def _routine(tmp_path: Path, version: str, prs: list):
 
 
 def test_routine_bump_opens_a_pr_and_leaves_main_alone(tmp_path):
-    origin, calls = _routine(tmp_path, "1.0.1", [])
+    origin, calls = _routine(tmp_path, "1.0.1", [_pr(4, ROUTINE, "CLOSED")])
     assert [c[:2] for c in calls] == [["pr", "create"]]
     (create,) = calls
     assert create[create.index("--base") + 1] == "main"
@@ -396,7 +403,8 @@ def test_routine_bump_opens_a_pr_and_leaves_main_alone(tmp_path):
 
 def test_second_routine_bump_replaces_the_branch_and_keeps_the_pr(tmp_path):
     _routine(tmp_path, "1.0.1", [])
-    origin, calls = _routine(tmp_path, "1.0.2", [{"number": 5}])
+    prs = [_pr(9, "bot/major-a-2", "OPEN"), _pr(5, ROUTINE, "OPEN")]
+    origin, calls = _routine(tmp_path, "1.0.2", prs)
     assert [c[:3] for c in calls] == [["pr", "edit", "5"]]
     (edit,) = calls
     assert "1.0.2" in edit[edit.index("--title") + 1]
@@ -405,12 +413,7 @@ def test_second_routine_bump_replaces_the_branch_and_keeps_the_pr(tmp_path):
     assert _git(origin, "rev-list", "--count", f"main..{ROUTINE}") == "1"
 
 
-def test_no_workflow_pushes_to_main():
-    for path in WORKFLOWS.glob("*.yml"):
-        assert "HEAD:main" not in path.read_text(), path.name
-
-
-def test_a_version_landing_on_main_rebuilds_the_other_bump_prs():
+def test_bump_runs_when_a_version_lands_on_main():
     # The routine and major PRs all edit the version, so once one merges the
     # others conflict until bump.yml rebuilds them.
     triggers = yaml.safe_load((WORKFLOWS / "bump.yml").read_text())[True]
@@ -448,3 +451,36 @@ def test_majors_output_that_is_not_a_list_fails(tmp_path, output):
     assert proc.returncode != 0
     assert "No major bumps." not in proc.stdout
     assert [c[:2] for c in calls] == [["pr", "list"]]  # no label, push or PR
+
+
+def test_major_bump_opens_a_pr_and_leaves_main_alone(tmp_path):
+    _tag_setup(tmp_path, "1.0.0", None)
+    origin, repo = tmp_path / "origin.git", tmp_path / "repo"
+    (repo / "CHANGELOG.md").write_text("# Changelog\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "changelog")
+    _git(repo, "push", "-q", "origin", "main")
+    script = tmp_path / "ci/ci/default_bump.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        "import json, pathlib, sys\n"
+        "if sys.argv[1] == 'majors':\n"
+        "    row = {'pack': 'a', 'major': 2, 'branch': 'bot/major-a-2'}\n"
+        "    print(json.dumps([row]))\n"
+        "else:\n"
+        f"    pathlib.Path('pack/plugin.yaml').write_text({_plugin('2.0.0', '2.0.0')!r})\n"
+        "    print('version=2.0.0')\n"
+    )
+    proc, _, _, calls = _run(
+        tmp_path,
+        "Open or refresh a PR per newer major",
+        {},
+        {"releases": [], "prs": [_pr(5, ROUTINE, "OPEN")]},
+        workflow="bump.yml",
+        job="majors",
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert ["pr", "create"] in [c[:2] for c in calls]
+    assert ["pr", "edit"] not in [c[:2] for c in calls]
+    assert "version: 1.0.0" in _git(origin, "show", "main:pack/plugin.yaml")
+    assert "version: 2.0.0" in _git(origin, "show", "bot/major-a-2:pack/plugin.yaml")

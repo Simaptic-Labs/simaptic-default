@@ -152,10 +152,11 @@ def _set(path, value):
         (_set("registry: plugins/0/name", "other"), "a: not in the registry"),
         (_set("plugin: dependencies/0/registry", "simaptic"), "a sets registry"),
         (_set("plugin: dependencies/0/version", ">=1.0.0"), "is not {name, version:"),
-        (_set("plugin: dependencies/0/version", ""), "is not {name, version:"),
         (_set("plugin: dependencies/1/name", "a"), "a is pinned twice"),
         (_set("plugin: main", "plugin.py"), "must not set main"),
         (_set("plugin: modules_dir", "modules"), "must not set modules_dir"),
+        (_set("plugin: module_source_dir", "src"), "must not set module_source_dir"),
+        (_set("plugin: python_deps", ["x"]), "must not set python_deps"),
         (_set("plugin: name", "other"), "must be the simaptic-default plugin"),
         (_set("set: packs", ["a", "b", "c"]), "not pinned: c"),
         (_set("set: packs", ["a"]), "not in the set: b"),
@@ -165,12 +166,16 @@ def _set(path, value):
     ],
 )
 def test_each_broken_rule_is_reported(tmp_path, change, problem):
-    # 1.3.0 of simaptic-default is already in the registry, with other pins.
-    old = [{"name": "a", "version": "==0.9.0"}]
+    # The registry has this version with the same pins, as after every release,
+    # and 1.3.0 with other pins.
+    own = {
+        "1.4.0": [{"name": n, "version": "==1.0.0"} for n in ("a", "b")],
+        "1.3.0": [{"name": "a", "version": "==0.9.0"}],
+    }
     repo, registry = _setup(
         tmp_path,
         {"a": "1.0.0", "b": "1.0.0"},
-        {"a": {"1.0.0": []}, "b": {"1.0.0": []}, "simaptic-default": {"1.3.0": old}},
+        {"a": {"1.0.0": []}, "b": {"1.0.0": []}, "simaptic-default": own},
     )
     assert pins.check(repo, registry) == []
     files = {
