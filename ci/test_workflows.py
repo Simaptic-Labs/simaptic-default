@@ -533,6 +533,21 @@ def test_declined_major_stays_declined(tmp_path):
     assert calls == []
 
 
+def test_open_major_pr_is_rebuilt_when_main_moves(tmp_path):
+    origin, _ = _major_a_2(tmp_path, [])
+    repo = tmp_path / "repo"
+    _git(repo, "checkout", "-q", "main")
+    (repo / "pack/plugin.yaml").write_text(_plugin("1.0.1", "1.0.1"))
+    _git(repo, "commit", "-qam", "another bump merged")
+    _git(repo, "push", "-q", "origin", "main")
+    _, calls = _major_a_2(tmp_path, [_pr(6, "bot/major-a-2", "OPEN")], day=2)
+    assert [c[:3] for c in calls] == [["pr", "edit", "6"]]
+    # One commit on top of the new main, so it no longer conflicts.
+    assert _git(origin, "rev-parse", "bot/major-a-2^") == _git(
+        origin, "rev-parse", "main"
+    )
+
+
 def test_same_major_bump_on_another_day_is_the_same_commit(tmp_path):
     origin, _ = _major_a_2(tmp_path, [], day=1)
     first = _git(origin, "rev-parse", "bot/major-a-2")
