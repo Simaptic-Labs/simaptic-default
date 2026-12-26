@@ -17,8 +17,6 @@ concurrency:
   group: default-release
   cancel-in-progress: false
 env:
-  # simaptic-pack-ci main at the release-automation merge (simaptic-pack-ci#8).
-  EMPIRE_PACK_CI_SHA: 76e0d7f701ccf9cf757589c0d7e65dc55e2dc722
   REPO: Simaptic-Labs/simaptic-default
   REGISTRY_REPO: Simaptic-Labs/simaptic-plugin-registry
 jobs:
@@ -31,12 +29,10 @@ jobs:
       version: ${{ steps.tag.outputs.version }}
       commit: ${{ steps.tag.outputs.commit }}
     steps:
-      - name: Require main and a pinned simaptic-pack-ci SHA
+      - name: Require main
         run: |
           [ "$GITHUB_REF" = refs/heads/main ] \
             || { echo "::error::release runs from main only"; exit 1; }
-          echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
-            || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
       - name: Check out simaptic-default
         uses: actions/checkout@v7
         with:
@@ -62,11 +58,11 @@ jobs:
           token: ${{ steps.read-token.outputs.token }}
           path: registry
           persist-credentials: false
-      - name: Check out simaptic-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at v1
         uses: actions/checkout@v7
         with:
           repository: Simaptic-Labs/simaptic-pack-ci
-          ref: ${{ env.EMPIRE_PACK_CI_SHA }}
+          ref: v1
           token: ${{ steps.read-token.outputs.token }}
           path: ci
           persist-credentials: false
@@ -229,10 +225,6 @@ jobs:
     needs: package
     runs-on: ubuntu-latest
     steps:
-      - name: Require a pinned simaptic-pack-ci SHA
-        run: |
-          echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
-            || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
       - name: Check out simaptic-default at the released commit
         uses: actions/checkout@v7
         with:
@@ -248,11 +240,11 @@ jobs:
           owner: Simaptic-Labs
           repositories: simaptic-pack-ci
           permission-contents: read
-      - name: Check out simaptic-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at v1
         uses: actions/checkout@v7
         with:
           repository: Simaptic-Labs/simaptic-pack-ci
-          ref: ${{ env.EMPIRE_PACK_CI_SHA }}
+          ref: v1
           token: ${{ steps.ci-token.outputs.token }}
           path: ci
           persist-credentials: false
@@ -314,13 +306,13 @@ jobs:
           echo "::add-mask::$b64"
           cd registry
           git config user.name "simaptic-pack-ci"
-          git config user.email "noreply@bc-security.org"
+          git config user.email "noreply@simaptic.ai"
           git checkout -b "$branch"
           git commit -am "$name $VERSION"
           # Force: the branch is bot-owned, and a retry after a failed `gh pr create`
           # (or a closed unmerged PR) must replace what an earlier run pushed.
           git -c http.extraheader="AUTHORIZATION: basic $b64" push --force origin "$branch"
-          # The registry gate merges App PRs from pack/* once Registry CI is green.
+          # The registry gate merges it once Registry CI is green and a maintainer approves.
           gh pr create --repo "$REGISTRY_REPO" --base 8.x \
             --head "$branch" --title "$name $VERSION" \
             --body "Registry entry for $name $VERSION, from $REPO@v$VERSION."

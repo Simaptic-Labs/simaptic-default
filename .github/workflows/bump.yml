@@ -1,31 +1,33 @@
 name: Bump
-# Bot bumps for simaptic-default. `routine` applies the in-major pin updates and
-# pushes straight to main; `majors` opens one PR per newer major (never merged
-# by a bot). Pushes use the App token (not GITHUB_TOKEN) so that release.yml's
-# push trigger fires on the bump commit. Dispatched by the registry reconcile,
+# Bot bumps for simaptic-default. `routine` keeps one PR open with the in-major pin
+# updates; `majors` opens one PR per newer major. A bot merges none of them; merging
+# one makes release.yml release the new version. PRs are opened with the App token
+# (not GITHUB_TOKEN) so that CI runs on them. Dispatched by the registry reconcile,
 # and by simaptic-pack-ci's bundle.yml when a cut finds a release is needed.
+# Also runs when a version lands on main: every bump PR edits the version, so the
+# others then conflict. This rebuilds them from main, or closes the routine one if
+# main already has its pins.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [pack/plugin.yaml]
 permissions:
   contents: read
 concurrency:
   group: default-bump
   cancel-in-progress: false
 env:
-  # simaptic-pack-ci main at the release-automation merge (simaptic-pack-ci#8).
-  EMPIRE_PACK_CI_SHA: 76e0d7f701ccf9cf757589c0d7e65dc55e2dc722
   REPO: Simaptic-Labs/simaptic-default
 jobs:
   routine:
     name: Routine in-major bump
     runs-on: ubuntu-latest
     steps:
-      - name: Require main and a pinned simaptic-pack-ci SHA
+      - name: Require main
         run: |
           [ "$GITHUB_REF" = refs/heads/main ] \
             || { echo "::error::bump runs from main only"; exit 1; }
-          echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
-            || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
       - name: Check out simaptic-default (main)
         uses: actions/checkout@v7
         with:
@@ -51,11 +53,11 @@ jobs:
           token: ${{ steps.read-token.outputs.token }}
           path: registry
           persist-credentials: false
-      - name: Check out simaptic-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at v1
         uses: actions/checkout@v7
         with:
           repository: Simaptic-Labs/simaptic-pack-ci
-          ref: ${{ env.EMPIRE_PACK_CI_SHA }}
+          ref: v1
           token: ${{ steps.read-token.outputs.token }}
           path: ci
           persist-credentials: false
@@ -80,7 +82,6 @@ jobs:
         run: python repo/ci/pins.py --repo repo --registry registry/registry.yaml
       - name: Mint a write token (this repo)
         id: write-token
-        if: ${{ steps.bump.outputs.version != '' }}
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ secrets.CI_APP_ID }}
@@ -88,34 +89,53 @@ jobs:
           owner: Simaptic-Labs
           repositories: simaptic-default
           permission-contents: write
-      - name: Commit and push the bump to main
-        if: ${{ steps.bump.outputs.version != '' }}
+          permission-pull-requests: write
+      - name: Open, refresh or close the routine bump PR
         env:
-          TOKEN: ${{ steps.write-token.outputs.token }}
+          GH_TOKEN: ${{ steps.write-token.outputs.token }}
           VERSION: ${{ steps.bump.outputs.version }}
         run: |
+          branch=bot/routine-bump
+          # A fork's branch can have the same name; its PR is not the bot's.
+          open=$(gh pr list --repo "$REPO" --head "$branch" --state open --limit 500 \
+            --json number,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
+          if [ -z "$VERSION" ]; then
+            [ -z "$open" ] || gh pr close "$open" --repo "$REPO" \
+              --comment "main already has the newest pins, so nothing is left to bump."
+            exit 0
+          fi
+          title="simaptic-default $VERSION: bump pins"
           # Command-scoped auth: no token persists in the clone's config.
-          b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          b64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$b64"
           cd repo
           git config user.name "simaptic-pack-ci"
-          git config user.email "noreply@bc-security.org"
+          git config user.email "noreply@simaptic.ai"
+          # Date the commit like main's, so that the same bump is the same commit: a
+          # re-run then pushes nothing, and CI and any approval stand.
+          date=$(git log -1 --format=%cI)
+          export GIT_AUTHOR_DATE="$date" GIT_COMMITTER_DATE="$date"
+          git checkout -B "$branch"
           git add pack/plugin.yaml CHANGELOG.md
-          git commit -m "simaptic-default $VERSION: bump pins"
-          git -c http.extraheader="AUTHORIZATION: basic $b64" push origin HEAD:main
+          git commit -m "$title"
+          # Force: the bot owns the branch, and every run rebuilds it from main.
+          git -c http.extraheader="AUTHORIZATION: basic $b64" push --force origin "$branch"
+          body="Moves the pins to the newest releases within each pack's major. Merging this releases simaptic-default $VERSION. The bot rebuilds this branch from main, so commits added by hand are lost. The registry reconcile starts no release retry, bundle or core pin until this merges."
+          if [ -n "$open" ]; then
+            gh pr edit "$open" --repo "$REPO" --title "$title" --body "$body"
+          else
+            gh pr create --repo "$REPO" --base main --head "$branch" --title "$title" --body "$body"
+          fi
   majors:
     name: Major-bump PRs
-    needs: routine
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require main and a pinned simaptic-pack-ci SHA
+      - name: Require main
         run: |
           [ "$GITHUB_REF" = refs/heads/main ] \
             || { echo "::error::bump runs from main only"; exit 1; }
-          echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
-            || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
-      - name: Check out simaptic-default (main, after any routine bump)
+      - name: Check out simaptic-default (main)
         uses: actions/checkout@v7
         with:
           ref: main
@@ -141,11 +161,11 @@ jobs:
           token: ${{ steps.read-token.outputs.token }}
           path: registry
           persist-credentials: false
-      - name: Check out simaptic-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at v1
         uses: actions/checkout@v7
         with:
           repository: Simaptic-Labs/simaptic-pack-ci
-          ref: ${{ env.EMPIRE_PACK_CI_SHA }}
+          ref: v1
           token: ${{ steps.read-token.outputs.token }}
           path: ci
           persist-credentials: false
@@ -171,8 +191,10 @@ jobs:
         run: |
           # Existing bot/major-* PRs of any state: closed and merged ones are
           # skipped by `majors` so a declined major is not reopened.
-          prs=$(gh pr list --repo "$REPO" --state all --limit 500 --json headRefName,state \
-            --jq 'map(select(.headRefName | startswith("bot/major-")))
+          # PRs from forks don't count: anyone can give a branch such a name.
+          prs=$(gh pr list --repo "$REPO" --state all --limit 500 \
+            --json headRefName,state,isCrossRepository \
+            --jq 'map(select((.isCrossRepository | not) and (.headRefName | startswith("bot/major-"))))
               | map({key: .headRefName, value: (.state | ascii_downcase)})
               | from_entries')
           majors=$(python ci/ci/default_bump.py majors --repo repo \
@@ -189,7 +211,10 @@ jobs:
           echo "::add-mask::$b64"
           cd repo
           git config user.name "simaptic-pack-ci"
-          git config user.email "noreply@bc-security.org"
+          git config user.email "noreply@simaptic.ai"
+          # Dated like main's commit, as in the routine job.
+          date=$(git log -1 --format=%cI origin/main)
+          export GIT_AUTHOR_DATE="$date" GIT_COMMITTER_DATE="$date"
           while IFS=$'\t' read -r pack major branch; do
             git checkout -B "$branch" origin/main
             out=$(python ../ci/ci/default_bump.py apply-major --repo . \
@@ -203,7 +228,9 @@ jobs:
             git commit -m "$title"
             git -c http.extraheader="AUTHORIZATION: basic $b64" push --force origin "$branch"
             body="Bump $pack to its newest $major.x release. Major bumps are never applied by a bot: review the module changes, then merge."
-            open=$(gh pr list --repo "$REPO" --head "$branch" --state open --json number --jq '.[0].number // empty')
+            open=$(gh pr list --repo "$REPO" --head "$branch" --state open --limit 500 \
+              --json number,isCrossRepository \
+              --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
             if [ -n "$open" ]; then
               gh pr edit "$open" --repo "$REPO" --title "$title" --body "$body" --add-label major-bump
             else
