@@ -14,7 +14,7 @@ as a release of `Simaptic-Labs/simaptic-module-bundle`, which Simaptic fetches.
 At setup or first boot Simaptic installs `simaptic-default` from
 the bundle, so the default packs install without reaching each pack's release.
 Pins have no `registry:` key, so they resolve in the bundled registry and in the
-`8.x` registry alike.
+`1.x` registry alike.
 
 ## Checking pins
 

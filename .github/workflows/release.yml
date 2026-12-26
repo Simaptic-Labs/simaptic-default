@@ -50,11 +50,11 @@ jobs:
             simaptic-plugin-registry
             simaptic-pack-ci
           permission-contents: read
-      - name: Check out the 8.x registry
+      - name: Check out the 1.x registry
         uses: actions/checkout@v7
         with:
           repository: ${{ env.REGISTRY_REPO }}
-          ref: 8.x
+          ref: 1.x
           token: ${{ steps.read-token.outputs.token }}
           path: registry
           persist-credentials: false
@@ -258,11 +258,11 @@ jobs:
           repositories: simaptic-plugin-registry
           permission-contents: write
           permission-pull-requests: write
-      - name: Check out the registry (8.x)
+      - name: Check out the registry (1.x)
         uses: actions/checkout@v7
         with:
           repository: ${{ env.REGISTRY_REPO }}
-          ref: 8.x
+          ref: 1.x
           token: ${{ steps.app-token.outputs.token }}
           path: registry
           persist-credentials: false
@@ -272,7 +272,7 @@ jobs:
           python-version: '3.14'
       - name: Install PyYAML
         run: python -m pip install pyyaml
-      - name: Add the registry entry and open a PR on 8.x
+      - name: Add the registry entry and open a PR on 1.x
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ASSET_URL: ${{ needs.package.outputs.asset-url }}
@@ -289,10 +289,10 @@ jobs:
               for p in reg.get("plugins") or [] for v in p.get("versions") or []))
           ' "$name")
           if [ "$listed" = True ]; then
-            echo "$name $VERSION is already in registry 8.x; skipping."
+            echo "$name $VERSION is already in registry 1.x; skipping."
             exit 0
           fi
-          open=$(gh pr list --repo "$REGISTRY_REPO" --base 8.x --head "$branch" \
+          open=$(gh pr list --repo "$REGISTRY_REPO" --base 1.x --head "$branch" \
             --state open --json number --jq length)
           if [ "$open" -gt 0 ]; then
             echo "A registry PR for $branch is already open; skipping."
@@ -313,6 +313,6 @@ jobs:
           # (or a closed unmerged PR) must replace what an earlier run pushed.
           git -c http.extraheader="AUTHORIZATION: basic $b64" push --force origin "$branch"
           # The registry gate merges it once Registry CI is green and a maintainer approves.
-          gh pr create --repo "$REGISTRY_REPO" --base 8.x \
+          gh pr create --repo "$REGISTRY_REPO" --base 1.x \
             --head "$branch" --title "$name $VERSION" \
             --body "Registry entry for $name $VERSION, from $REPO@v$VERSION."

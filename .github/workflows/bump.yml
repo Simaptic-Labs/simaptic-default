@@ -45,11 +45,11 @@ jobs:
             simaptic-plugin-registry
             simaptic-pack-ci
           permission-contents: read
-      - name: Check out the 8.x registry
+      - name: Check out the 1.x registry
         uses: actions/checkout@v7
         with:
           repository: Simaptic-Labs/simaptic-plugin-registry
-          ref: 8.x
+          ref: 1.x
           token: ${{ steps.read-token.outputs.token }}
           path: registry
           persist-credentials: false
@@ -153,11 +153,11 @@ jobs:
             simaptic-plugin-registry
             simaptic-pack-ci
           permission-contents: read
-      - name: Check out the 8.x registry
+      - name: Check out the 1.x registry
         uses: actions/checkout@v7
         with:
           repository: Simaptic-Labs/simaptic-plugin-registry
-          ref: 8.x
+          ref: 1.x
           token: ${{ steps.read-token.outputs.token }}
           path: registry
           persist-credentials: false

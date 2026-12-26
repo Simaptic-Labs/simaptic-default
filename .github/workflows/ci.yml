@@ -32,11 +32,11 @@ jobs:
           owner: Simaptic-Labs
           repositories: simaptic-plugin-registry
           permission-contents: read
-      - name: Check out the 8.x registry
+      - name: Check out the 1.x registry
         uses: actions/checkout@v7
         with:
           repository: Simaptic-Labs/simaptic-plugin-registry
-          ref: 8.x
+          ref: 1.x
           token: ${{ steps.app-token.outputs.token }}
           path: registry
           persist-credentials: false

@@ -359,6 +359,22 @@ def test_simaptic_pack_ci_is_used_at_v1(name):
 ROUTINE = "bot/routine-bump"
 
 
+def test_every_workflow_uses_the_same_registry_branch():
+    # A release sent to another branch than the one the pins are read from is
+    # published where nothing looks for it.
+    refs, scripts = [], ""
+    for name in ("bump.yml", "ci.yml", "release.yml"):
+        for job in yaml.safe_load((WORKFLOWS / name).read_text())["jobs"].values():
+            for step in job["steps"]:
+                repo = step.get("with", {}).get("repository", "")
+                if repo == "${{ env.REGISTRY_REPO }}" or repo.endswith("/simaptic-plugin-registry"):
+                    refs.append((name, step["with"].get("ref")))
+                scripts += step.get("run", "")
+    assert refs == [("bump.yml", "1.x")] * 2 + [("ci.yml", "1.x")] + [("release.yml", "1.x")] * 2
+    assert scripts.count('--repo "$REGISTRY_REPO" --base ') == 2  # look for a PR, open one
+    assert scripts.count('--repo "$REGISTRY_REPO" --base 1.x ') == 2
+
+
 def _pr(number: int, head: str, state: str, fork: bool = False) -> dict:
     return {
         "number": number,
