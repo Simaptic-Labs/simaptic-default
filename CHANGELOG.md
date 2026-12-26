@@ -4,6 +4,12 @@ All notable changes to `simaptic-default` are documented here, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. The version
 rises with every change to the set of pinned packs.
 
+## [1.9.1]
+
+### Changed
+
+- `powershell-situational-awareness` `==1.0.3` to `==1.0.4`.
+
 ## [1.9.0]
 
 ### Changed
